@@ -705,6 +705,20 @@ class TestEndToEndExecution:
         assert result.returncode == 1
         assert "[encoding] script has an unsupported text encoding 'invalid-codec'" in result.stderr
 
+    @pytest.mark.parametrize("command", ["lint", "format"])
+    def test_tool_rejects_escape_script_codec(self, tmp_path, command):
+        _write_conf(tmp_path)
+        script = tmp_path / "sample.sql"
+        original = b"-- !x! write \\u0061\n"
+        script.write_bytes(original)
+        options = ["--no-sql", "--in-place"] if command == "format" else []
+
+        result = _run_cli(tmp_path, [command, *options, "-f", "unicode-escape", str(script)])
+
+        assert result.returncode == 1
+        assert "--script-encoding has an unsupported text encoding 'unicode-escape'" in result.stderr
+        assert script.read_bytes() == original
+
     def test_invalid_database_encoding_records_manifest_failure(self, tmp_path):
         manifest = tmp_path / "run.json"
         result = _run_cli(
@@ -719,6 +733,8 @@ class TestEndToEndExecution:
         assert data["exit_status"] == 1
         (error,) = data["errors"]
         assert diagnostic in error["message"]
+        log = (tmp_path / "execsql.log").read_text()
+        assert "Run finished: failed; exit=1" in log
 
     @pytest.mark.parametrize("encoding", ["raw-unicode-escape", "unicode-escape"])
     def test_csv_rejects_escape_codecs_before_creating_output(self, tmp_path, encoding):
