@@ -670,6 +670,56 @@ class TestEndToEndExecution:
         assert encoding in result.stderr
         assert not (tmp_path / "test.db").exists()
 
+    @pytest.mark.parametrize("override", ["cli", "config"])
+    def test_run_validates_output_encoding_after_precedence(self, tmp_path, override):
+        config = _write_conf(tmp_path)
+        config.write_text(config.read_text().replace("output = utf-8", "output = invalid-codec"))
+        if override == "cli":
+            options = ["-g", "utf-8"]
+        else:
+            extra = tmp_path / "override.conf"
+            extra.write_text("[encoding]\noutput = utf-8\n")
+            options = ["--config", str(extra)]
+
+        result = _run_cli(tmp_path, ["run", *options, "-c", "CREATE TABLE sample (id INTEGER);"])
+
+        assert result.returncode == 0, result.stderr
+        assert (tmp_path / "test.db").is_file()
+
+    @pytest.mark.parametrize("command", ["lint", "format"])
+    def test_tool_only_validates_effective_script_encoding(self, tmp_path, command):
+        config = _write_conf(tmp_path)
+        config.write_text(config.read_text().replace("output = utf-8", "output = invalid-codec"))
+        script = tmp_path / "sample.sql"
+        script.write_text("SELECT 1;\n")
+        options = ["--no-sql"] if command == "format" else []
+
+        result = _run_cli(tmp_path, [command, *options, str(script)])
+        assert result.returncode == 0, result.stderr
+
+        config.write_text(config.read_text().replace("script = utf-8", "script = invalid-codec"))
+        result = _run_cli(tmp_path, [command, *options, "-f", "utf-8", str(script)])
+        assert result.returncode == 0, result.stderr
+
+        result = _run_cli(tmp_path, [command, *options, str(script)])
+        assert result.returncode == 1
+        assert "[encoding] script has an unsupported text encoding 'invalid-codec'" in result.stderr
+
+    def test_invalid_database_encoding_records_manifest_failure(self, tmp_path):
+        manifest = tmp_path / "run.json"
+        result = _run_cli(
+            tmp_path,
+            ["run", "-t", "d", "-e", "invalid-codec", "--manifest", str(manifest), "-c", "SELECT 1;", "unused-dsn"],
+        )
+
+        assert result.returncode == 1
+        diagnostic = "unsupported text encoding 'invalid-codec'"
+        assert diagnostic in result.stderr
+        data = json.loads(manifest.read_text())
+        assert data["exit_status"] == 1
+        (error,) = data["errors"]
+        assert diagnostic in error["message"]
+
     @pytest.mark.parametrize("encoding", ["raw-unicode-escape", "unicode-escape"])
     def test_csv_rejects_escape_codecs_before_creating_output(self, tmp_path, encoding):
         _write_conf(tmp_path)
@@ -864,6 +914,11 @@ class TestListKeywords:
         ef = self._data()["export_formats"]
         assert "PARQUET" in ef["query"]
         assert "PARQUET" in ef["table"]
+
+    def test_export_formats_include_json_variants_for_both_commands(self):
+        ef = self._data()["export_formats"]
+        assert {"JSON_TS", "JSON_TABLESCHEMA"} <= set(ef["query"])
+        assert {"JSON_TS", "JSON_TABLESCHEMA"} <= set(ef["table"])
 
     def test_export_formats_include_ods_for_table_exports(self):
         assert "ODS" in self._data()["export_formats"]["table"]

@@ -317,10 +317,7 @@ class ConfigData:
         # --- [encoding] ---
         self._get_str(cp, self._ENCODING_SECTION, "database", "db_encoding")
         for key in self._FILE_ENCODING_KEYS:
-            attr = f"{key}_encoding"
-            self._get_str(cp, self._ENCODING_SECTION, key, attr, required=True)
-            if cp.has_option(self._ENCODING_SECTION, key):
-                validate_text_encoding(getattr(self, attr), f"[encoding] {key}")
+            self._get_str(cp, self._ENCODING_SECTION, key, f"{key}_encoding", required=True)
         self._get_enum(
             cp,
             self._ENCODING_SECTION,
@@ -507,6 +504,16 @@ class ConfigData:
                 for section, key, attr in self._option_keys:
                     if cp.has_option(section, key):
                         self.sources[attr] = configfile
+
+    def validate_file_encoding(self, key: str) -> None:
+        """Validate the effective codec for an input or output used by the caller."""
+        attr = f"{key}_encoding"
+        try:
+            validate_text_encoding(getattr(self, attr), f"[encoding] {key}")
+        except ConfigError as exc:
+            if source := self.sources.get(attr):
+                raise ConfigFileError(f"{source}: {exc}") from exc
+            raise
 
     #: Where relative paths resolve; ``None`` is the working directory.
     _start_dir: str | None = None

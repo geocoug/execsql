@@ -314,6 +314,7 @@ def _tool_config(config_file: str | None, start_dir: str | None = None) -> Confi
 
 def _configured_script_encoding(conf: ConfigData) -> str | None:
     """``[encoding] script`` from *conf*, or ``None`` when no config file sets it."""
+    conf.validate_file_encoding("script")
     return conf.script_encoding if "script_encoding" in conf.sources else None
 
 
@@ -605,10 +606,19 @@ def _setup_logging(
 
 
 @contextmanager
-def _finish_interrupted_manifest() -> Iterator[None]:
+def _finish_failed_manifest() -> Iterator[None]:
     """Preserve a known termination status before the unknown-exit atexit fallback."""
     try:
         yield
+    except ConfigError as exc:
+        from execsql.manifest import current
+        import execsql.state as _state
+
+        if (manifest := current()) is not None:
+            if _state.exec_log is not None:
+                _state.exec_log.log_exit(1)
+            manifest.finish(1, exc)
+        raise
     except (KeyboardInterrupt, SystemExit) as exc:
         from execsql.manifest import current
         import execsql.state as _state
@@ -626,7 +636,7 @@ def _finish_interrupted_manifest() -> Iterator[None]:
         raise
 
 
-@_finish_interrupted_manifest()
+@_finish_failed_manifest()
 def _run(
     positional: list,
     sub_vars: list[str] | None,
@@ -723,6 +733,9 @@ def _run(
         output_dir=output_dir,
         progress=progress,
     )
+    for key, override in (("script", script_encoding), ("output", output_encoding), ("import", import_encoding)):
+        if not override:
+            conf.validate_file_encoding(key)
 
     # ------------------------------------------------------------------
     # Positional arguments → server/db/db_file

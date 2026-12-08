@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from execsql.config import ConfigData, describe_parse_error, validate_database_encoding
+from execsql.config import ConfigData, describe_parse_error, validate_database_encoding, validate_text_encoding
 from execsql.exceptions import ConfigError
 
 if TYPE_CHECKING:
@@ -37,6 +37,8 @@ _FREE_SECTIONS = frozenset({"variables", "include_required", "include_optional",
 
 _DATABASE_TYPE = (ConfigData._CONNECT_SECTION, "db_type")
 _DATABASE_ENCODING = (ConfigData._ENCODING_SECTION, "database")
+_FILE_ENCODINGS = tuple((ConfigData._ENCODING_SECTION, key) for key in ConfigData._FILE_ENCODING_KEYS)
+_EFFECTIVE_SETTINGS = (*_FILE_ENCODINGS, _DATABASE_TYPE, _DATABASE_ENCODING)
 
 
 @dataclass(frozen=True)
@@ -160,7 +162,7 @@ def _check_file(
     known: dict[str, set[str]],
     variable_pool: _VariablePool,
     current_script: str,
-    database_settings: dict[tuple[str, str], tuple[str, int, str]],
+    effective_settings: dict[tuple[str, str], tuple[str, int, str]],
 ) -> tuple[list[ConfigProblem], list[str]]:
     """Every problem in one file, and the config files it chains to (in queue order)."""
     problems: list[ConfigProblem] = []
@@ -192,12 +194,7 @@ def _check_file(
         return problems, []
 
     section_lines, key_lines = _line_numbers(text)
-    inherited_options = (
-        *((ConfigData._ENCODING_SECTION, key) for key in ConfigData._FILE_ENCODING_KEYS),
-        _DATABASE_TYPE,
-        _DATABASE_ENCODING,
-    )
-    for section, key in inherited_options:
+    for section, key in _EFFECTIVE_SETTINGS:
         default_line = key_lines.get((configparser.DEFAULTSECT, key))
         if default_line is not None and cp.has_section(section):
             key_lines.setdefault((section, key), default_line)
@@ -266,8 +263,8 @@ def _check_file(
                 failure = failure.replace(value, "***") if value else failure
                 value = "***"
             problem(line, "error", f"{key} = {value}: {failure}")
-        elif (section, key) in (_DATABASE_TYPE, _DATABASE_ENCODING):
-            database_settings[section, key] = path, line, value
+        elif (section, key) in _EFFECTIVE_SETTINGS:
+            effective_settings[section, key] = path, line, value
 
     return problems, chained
 
@@ -295,20 +292,30 @@ def validate_config(
     queue: deque[str] = deque(ConfigData._search_paths(script_path, config_file))
     checked: list[str] = []
     problems: list[ConfigProblem] = []
-    database_settings: dict[tuple[str, str], tuple[str, int, str]] = {}
+    effective_settings: dict[tuple[str, str], tuple[str, int, str]] = {}
     while queue and len(checked) < ConfigData._MAX_CONFIG_CHAIN:
         path = queue.popleft()
         if path in checked or not Path(path).is_file():
             continue
         checked.append(path)
-        found, chained = _check_file(path, known, variable_pool, current_script, database_settings)
+        found, chained = _check_file(path, known, variable_pool, current_script, effective_settings)
         problems.extend(found)
         for target in chained:
             queue.appendleft(target)
 
-    if _DATABASE_TYPE in database_settings and _DATABASE_ENCODING in database_settings:
-        _, _, db_type = database_settings[_DATABASE_TYPE]
-        path, line, encoding = database_settings[_DATABASE_ENCODING]
+    for option in _FILE_ENCODINGS:
+        if option not in effective_settings:
+            continue
+        section, key = option
+        path, line, value = effective_settings[option]
+        try:
+            validate_text_encoding(value, f"[{section}] {key}")
+        except ConfigError as exc:
+            problems.append(ConfigProblem(path, line, "error", f"{key} = {value}: {exc}"))
+
+    if _DATABASE_TYPE in effective_settings and _DATABASE_ENCODING in effective_settings:
+        _, _, db_type = effective_settings[_DATABASE_TYPE]
+        path, line, encoding = effective_settings[_DATABASE_ENCODING]
         try:
             validate_database_encoding(db_type, encoding)
         except ConfigError as exc:
