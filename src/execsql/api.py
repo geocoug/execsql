@@ -500,6 +500,8 @@ def run(
         script_dir = str(Path(script).resolve().parent) if script else os.getcwd()
         try:
             conf = ConfigData(script_dir, subvars, config_file=str(config_file))
+            conf.validate_file_encoding("import")
+            conf.validate_file_encoding("output")
         except Exception as exc:
             return _failed(_error_text(exc), "<config>")
         conf.script_encoding = encoding

@@ -465,7 +465,7 @@ A command name — `run`, `format`, `lint`, `config`, `list`, `init`, `lsp`, `in
 
 Seven upstream long-form flags were renamed underscore → hyphen and the underscore forms are **not** accepted: `--database-encoding`, `--script-encoding`, `--output-encoding`, `--import-encoding`, `--import-buffer`, `--user-logfile`, `--visible-prompts` (upstream wrote these with underscores). Scripts and CI pipelines that invoke the long-form flags must update the spelling; the short letters (`-e`, `-f`, `-g`, `-i`, `-l`, `-v`, `-z`) are unchanged.
 
-`execsql list encodings` includes the standard-library Python text codec modules and their aliases. Upstream `-y` only listed alias keys and missed codecs such as `utf_8_sig`. Invalid script, import and output codec names now fail at startup rather than at the first use. For Access, SQL Server, Oracle and ODBC DSNs, the initial connection also checks an explicit database encoding used for Python text decoding. Server charset names still apply to MySQL, Firebird and PostgreSQL database creation.
+`execsql list encodings` includes the standard-library Python text codec modules and their aliases. Upstream `-y` only listed alias keys and missed codecs such as `utf_8_sig`. The effective script, import and output codec names are checked at startup after applying config and CLI precedence. The lint and format commands check only their effective script codec. For Access, SQL Server, Oracle and ODBC DSNs, the initial connection also checks an explicit database encoding used for Python text decoding and records a validation failure in the requested run manifest. Server charset names still apply to MySQL, Firebird and PostgreSQL database creation.
 
 ### MySQL Connection Encoding
 

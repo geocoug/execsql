@@ -191,7 +191,7 @@ def lint_cmd(
 ) -> None:
     """The ``lint`` command; its user-facing help is the decorator's ``help``."""
     from execsql.cli.lint import resolve_selectors
-    from execsql.cli.run import _configured_script_encoding, _tool_config
+    from execsql.cli.run import _tool_config, _tool_script_encoding
 
     if "-" in targets and len(targets) > 1:
         raise typer.BadParameter("- (stdin) cannot be combined with other paths.", param_hint="FILE_OR_DIR")
@@ -222,7 +222,7 @@ def lint_cmd(
             ignore=ignored,
             output_format=output_format.value,
             statistics=statistics,
-            encoding=script_encoding or _configured_script_encoding(conf) or "utf-8",
+            encoding=_tool_script_encoding(conf, script_encoding),
             strict=conf.lint_strict if strict is None else strict,
         ),
     )

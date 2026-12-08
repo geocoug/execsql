@@ -169,8 +169,9 @@ def _keywords_data() -> dict[str, Any]:
         "conditions": sorted(cond_kw.get("condition", []) + ["NOT", "OR"]),
         "config_options": sorted(mc_kw.get("config_option", [])),
         "export_formats": {
-            "query": sorted(QUERY_EXPORT_FORMATS),
-            "table": sorted(TABLE_EXPORT_FORMATS + ["ODS"]),  # ODS uses a separate dispatch rule,
+            "query": sorted(set(QUERY_EXPORT_FORMATS).union(JSON_VARIANT_FORMATS)),
+            # ODS uses a separate dispatch rule.
+            "table": sorted(set(TABLE_EXPORT_FORMATS).union(JSON_VARIANT_FORMATS, ("ODS",))),
             "serve": sorted(SERVE_FORMATS),
             "metadata": sorted(METADATA_FORMATS),
             "json_variants": sorted(JSON_VARIANT_FORMATS),

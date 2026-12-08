@@ -98,7 +98,8 @@ complete scan or when the reader materialized the full source; otherwise it is
 
 CSV's existing BOM detection takes precedence over its configured/explicit
 encoding. Without a BOM it uses the explicit encoding, `[encoding] import`, or
-the default UTF-8; it does not guess a legacy encoding. JSON uses its existing
+the default UTF-8. An invalid configured text codec produces a configuration
+error when no explicit encoding is supplied. The reader does not guess a legacy encoding. JSON uses its existing
 configured/explicit decoding, including `utf-8-sig` when needed for a UTF-8 BOM.
 
 The command and Python API read the same tool configuration as `format`/`lint`:
