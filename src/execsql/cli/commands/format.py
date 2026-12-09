@@ -71,7 +71,7 @@ def format_cmd(
     SQL reformatting needs the [formatter] extra; --no-sql works without it.
     Layout options not given here come from [format] in a config file.
     """
-    from execsql.cli.run import _configured_script_encoding, _tool_config
+    from execsql.cli.run import _tool_config, _tool_script_encoding
     from execsql.format import _require_sqlglot, run_formatter
 
     if Path("-") in targets:
@@ -103,7 +103,7 @@ def format_cmd(
             indent=conf.format_indent if indent is None else indent,
             leading_comma=conf.format_leading_comma if leading_comma is None else leading_comma,
             rewrite_sql=conf.format_rewrite_sql if rewrite_sql is None else rewrite_sql,
-            encoding=script_encoding or encoding or _configured_script_encoding(conf) or "utf-8",
+            encoding=_tool_script_encoding(conf, script_encoding or encoding),
         ),
     )
 

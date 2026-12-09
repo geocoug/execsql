@@ -49,6 +49,25 @@ def test_file_command_all_formats(tmp_path, monkeypatch, kind, output_format):
     assert path.read_bytes() == before
 
 
+def test_file_inspection_checks_configured_text_codec_unless_overridden(tmp_path):
+    path = tmp_path / "example.csv"
+    path.write_bytes(b"value\n\\u0031\n")
+    config = tmp_path / "encoding.conf"
+    config.write_text("[encoding]\nimport = unicode-escape\n")
+    args = ["inspect", "file", str(path), "--config", str(config), "--output-format", "json"]
+
+    result = CliRunner().invoke(app, args)
+
+    assert result.exit_code == 1
+    error = json.loads(result.stdout)["error"]
+    assert error["code"] == "configuration_error"
+    assert "Cannot load inspection configuration" in error["message"]
+
+    result = CliRunner().invoke(app, [*args, "--encoding", "utf-8"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["encoding"] == {"name": "utf-8", "source": "explicit"}
+
+
 @pytest.mark.parametrize("show_settings,show_config", [(False, False), (True, False), (False, True), (True, True)])
 @pytest.mark.parametrize("listing", [False, True])
 def test_text_metadata_sections_are_independent_opt_ins(tmp_path, monkeypatch, show_settings, show_config, listing):

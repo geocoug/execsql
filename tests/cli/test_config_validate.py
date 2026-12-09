@@ -254,6 +254,17 @@ class TestValues:
     def test_file_encoding_overrides_invalid_default(self, work):
         assert _problems(work, "[DEFAULT]\noutput = utf-8-bogus\n[encoding]\noutput = utf-8\n") == []
 
+    def test_file_encoding_uses_the_effective_config_value(self, work):
+        config = work / "execsql.conf"
+        config.write_text("[encoding]\noutput = invalid-codec\n")
+        override = work / "override.conf"
+        override.write_text("[encoding]\noutput = utf-8\n")
+
+        code, data = _validate("--config", str(override))
+
+        assert code == 0
+        assert data["problems"] == []
+
     @pytest.mark.parametrize(("db_type", "fails"), [("D", True), ("m", False)])
     def test_database_encoding_uses_the_effective_backend(self, work, db_type, fails):
         (work / "execsql.conf").write_text("[encoding]\n  database = utf8mb4\n")

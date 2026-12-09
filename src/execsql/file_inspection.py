@@ -347,6 +347,8 @@ def inspect_file(
             phase = "configuration"
             check_explicit_config_file(config_file)
             conf = _tool_config(str(config_file) if config_file is not None else None)
+            if kind in _TEXT and not encoding:
+                conf.validate_file_encoding("import")
             ctx.conf = conf
             result["settings"] = {name: getattr(conf, name) for name in (*_SETTINGS, *INPUT_LIMIT_DEFAULTS)}
             result["config_files"] = list(conf.files_read)

@@ -312,9 +312,13 @@ def _tool_config(config_file: str | None, start_dir: str | None = None) -> Confi
     return _load_config(None, _seed_early_subvars(start_dir), config_file, start_dir, local_only=True)
 
 
-def _configured_script_encoding(conf: ConfigData) -> str | None:
-    """``[encoding] script`` from *conf*, or ``None`` when no config file sets it."""
-    return conf.script_encoding if "script_encoding" in conf.sources else None
+def _tool_script_encoding(conf: ConfigData, override: str | None) -> str:
+    """Resolve and validate the script codec for lint and format."""
+    if override:
+        validate_text_encoding(override, "--script-encoding")
+        return override
+    conf.validate_file_encoding("script")
+    return conf.script_encoding or "utf-8"
 
 
 def _seed_script_subvars(subvars: SubVarSet, script_name: str | None) -> None:
@@ -605,10 +609,20 @@ def _setup_logging(
 
 
 @contextmanager
-def _finish_interrupted_manifest() -> Iterator[None]:
+def _finish_failed_manifest() -> Iterator[None]:
     """Preserve a known termination status before the unknown-exit atexit fallback."""
     try:
         yield
+    except ConfigError as exc:
+        from execsql.manifest import current
+        import execsql.state as _state
+
+        if _state.exec_log is not None:
+            _state.exec_log.log_exit_error(str(exc))
+            _state.exec_log.log_exit(1)
+        if (manifest := current()) is not None:
+            manifest.finish(1, exc)
+        raise
     except (KeyboardInterrupt, SystemExit) as exc:
         from execsql.manifest import current
         import execsql.state as _state
@@ -626,7 +640,7 @@ def _finish_interrupted_manifest() -> Iterator[None]:
         raise
 
 
-@_finish_interrupted_manifest()
+@_finish_failed_manifest()
 def _run(
     positional: list,
     sub_vars: list[str] | None,
@@ -723,6 +737,9 @@ def _run(
         output_dir=output_dir,
         progress=progress,
     )
+    for key, override in (("script", script_encoding), ("output", output_encoding), ("import", import_encoding)):
+        if not override:
+            conf.validate_file_encoding(key)
 
     # ------------------------------------------------------------------
     # Positional arguments → server/db/db_file

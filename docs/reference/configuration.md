@@ -76,7 +76,7 @@ The section and property names that may be used in a configuration file are list
 
 ## Section `encoding`
 
-Use `execsql list encodings` for the Python text codecs available for `script`, `import` and `output`. An invalid name in any of those three settings is a configuration error.
+Use `execsql list encodings` for the Python text codecs available for `script`, `import` and `output`. A run checks the effective name for each of those settings after merging config files and applying command-line options. `execsql config --validate` checks the effective settings from the config files it reads.
 
 `database`
 

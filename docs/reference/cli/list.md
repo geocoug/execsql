@@ -27,4 +27,4 @@ execsql list keywords --category control --output-format json
 ```
 
 The full listing includes the combined formats for `EXPORT`, `EXPORT QUERY`,
-`SERVE`, and `EXPORT_METADATA`. Its JSON also includes the formats by command.
+`SERVE`, and `EXPORT_METADATA`. Its JSON also includes the formats by command. Both export command lists include `JSON_TS` and `JSON_TABLESCHEMA`.

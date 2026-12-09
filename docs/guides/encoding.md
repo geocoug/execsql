@@ -21,13 +21,18 @@ There is no default encoding for a DSN connection because the actual data source
 
 Use `execsql list encodings` to see the standard-library codecs and aliases
 available for text files in the installed Python. Add `--output-format json`
-for a JSON array. Invalid script, import and output codec names stop the run
-before it executes SQL. To check the settings inherited by a script from
-config files, run `execsql config --validate load.sql` with the script's path.
+for a JSON array.
+
+A run applies config and command-line precedence before checking the script,
+import and output codecs. An unsupported effective codec stops the run before
+SQL executes. Run `execsql config --validate load.sql` to check the settings
+inherited by a script from config files. The lint and format commands check
+only the effective script codec.
 
 For Access, SQL Server, Oracle and ODBC DSNs, an explicitly set database
 encoding must be a valid Python codec. MySQL and MariaDB use connection
-charsets such as `utf8mb4`. PostgreSQL and Firebird use backend encoding names.
+charsets such as `utf8mb4`. PostgreSQL database creation and Firebird use
+backend encoding names.
 
 For Excel to recognize UTF-8 when it opens an exported CSV directly, use `--output-encoding utf-8-sig` or set `output = utf-8-sig` under `[encoding]` in `execsql.conf`. Use a fresh output path to ensure the CSV starts with a UTF-8 BOM. An existing file can affect the output encoding.
 
