@@ -44,7 +44,7 @@ jobs:
             - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
               with:
                   python-version: "3.13"
-            - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+            - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
             # The environment `just setup` builds: mypy and the packages it
             # type-checks against come from uv.lock, so CI and local runs agree.
             # --locked also fails the job when uv.lock is out of date.
@@ -98,7 +98,7 @@ jobs:
             contents: read
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
               with:
                   node-version: "22"
             # Dependencies come from the committed package-lock.json, and no
@@ -489,7 +489,7 @@ jobs:
             - name: Release notes from CHANGELOG.md
               run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" > release-notes.md
             - name: Create release
-              uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
+              uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60  # v3.0.5
               with:
                   draft: false
                   prerelease: ${{ steps.tag.outputs.prerelease }}

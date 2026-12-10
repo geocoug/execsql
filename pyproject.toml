@@ -101,7 +101,7 @@ execsql = "execsql.cli.dispatch:dispatch"
 [dependency-groups]
 # Unpublished tool groups: use Python 3.13 for development (minimum 3.11).
 # The test-only group remains compatible with the package's Python 3.10 floor.
-docs = ["mkdocstrings-python>=2.0.3", "zensical==0.0.74"]
+docs = ["mkdocstrings-python>=2.0.3", "zensical==0.1.5"]
 test = [
     "hypothesis>=6.100",
     # pytest 9.2 builds nodeid from Node._id, so pytest-xdist 3.8.0's --dist
