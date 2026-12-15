@@ -266,6 +266,26 @@ class TestImportCSV:
 
         _exec_pg("DROP TABLE IF EXISTS students")
 
+    def test_import_long_wkt_into_reordered_columns(self, tmp_path):
+        _write_conf(tmp_path)
+        wkt = "LINESTRING (" + ", ".join(f"{i} {i}" for i in range(60_000)) + ")"
+        with (tmp_path / "parcels.csv").open("w", encoding="utf-8", newline="") as stream:
+            csv.writer(stream).writerows([["id", "wkt"], [1, wkt]])
+        # A different destination column order selects the row-by-row reader.
+        script = write_script(
+            tmp_path,
+            """\
+            CREATE TABLE parcels_long_wkt (wkt TEXT, id INTEGER);
+            -- !x! IMPORT TO parcels_long_wkt FROM parcels.csv WITH QUOTE " DELIMITER ,
+            """,
+        )
+        try:
+            result = _run_execsql_pg(tmp_path, script)
+            assert result.returncode == 0, result.stderr
+            assert _query_pg("SELECT id, wkt FROM parcels_long_wkt") == [(1, wkt)]
+        finally:
+            _exec_pg("DROP TABLE IF EXISTS parcels_long_wkt")
+
     # Issue #54: COPY's CSV format treats `"` as a quote character unless told
     # otherwise, so a file read with no quote character lost its double quotes.
 

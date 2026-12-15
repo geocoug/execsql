@@ -1,4 +1,59 @@
 {
+ "delimited_field_limit": {
+  "exit": {
+   "execsql2": 1,
+   "status": "accepted",
+   "upstream": 0,
+   "why": "The delimited reader enforces the configured import_max_field_chars and reports oversized fields before storing them (#242)."
+  },
+  "stderr": {
+   "execsql2": "**** General error.\n     Line 2 of script script.sql\n     Delimited field exceeds 5 characters. Increase [input] import_max_field_chars in execsql.conf.\n     Metacommand: IMPORT TO parcels FROM parcels.csv WITH QUOTE \" DELIMITER ,\n     Error occurred at <TIME>.\n",
+   "status": "accepted",
+   "upstream": "",
+   "why": "The delimited reader enforces the configured import_max_field_chars and reports oversized fields before storing them (#242)."
+  },
+  "tables/parcels": {
+   "execsql2": {
+    "columns": [
+     [
+      "id",
+      "INTEGER"
+     ],
+     [
+      "wkt",
+      "TEXT"
+     ]
+    ],
+    "rows": []
+   },
+   "status": "accepted",
+   "upstream": {
+    "columns": [
+     [
+      "id",
+      "INTEGER"
+     ],
+     [
+      "wkt",
+      "TEXT"
+     ]
+    ],
+    "rows": [
+     [
+      [
+       "integer",
+       "1"
+      ],
+      [
+       "text",
+       "'POINT (1 2)'"
+      ]
+     ]
+    ]
+   },
+   "why": "The delimited reader enforces the configured import_max_field_chars and reports oversized fields before storing them (#242)."
+  }
+ },
  "condition_missing_comma": {
   "stderr": {
    "status": "accepted",

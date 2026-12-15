@@ -2128,6 +2128,8 @@ On PostgreSQL and MySQL a delimited text file goes to the server's own loader (`
 
 If a table is scanned to determine data types, any column that is completely empty (all null) will be created with the text data type. This provides the greatest flexibility for subsequent addition of data to the table. However, if that column ought to have a different data type, and a WHERE clause is applied to that column assuming a different data type, the DBMS may report an error because of incomparable data types.
 
+When execsql parses a delimited file, including during type inference, it accepts up to 1,048,576 characters per field by default. Set [`import_max_field_chars`](configuration.md#setting_import_max_field_chars) to load larger fields.
+
 When data are imported from Parquet, Feather, or JSON data formats, and either the NEW or REPLACEMENT keywords are used, these data will be scanned to identify data types to use in the table-creation statement, regardless of the data types identified in the input file.
 
 The handling of Boolean data types when data are imported depends on the capabilities of the DBMS in use. See the relevant section of the [SQL syntax notes](../guides/sql_syntax.md#boolean_data_types).

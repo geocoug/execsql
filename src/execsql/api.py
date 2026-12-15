@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from execsql.cli.dsn import _parse_connection_string
-from execsql.config import ConfigData, StatObj, WriteHooks
+from execsql.config import DEFAULT_IMPORT_MAX_FIELD_CHARS, ConfigData, StatObj, WriteHooks
 from execsql.exceptions import ErrInfo, ScriptExit, ScriptParseError
 from execsql.state import RuntimeContext, active_context
 
@@ -192,6 +192,7 @@ class _LibraryConfig:
         self.replace_newlines = False
         self.scan_lines = 100
         self.import_buffer = 32 * 1024
+        self.import_max_field_chars = DEFAULT_IMPORT_MAX_FIELD_CHARS
         self.import_common_cols_only = False
         self.import_row_buffer = 1000
         self.import_progress_interval = 0

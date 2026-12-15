@@ -15,14 +15,17 @@ Provides:
 """
 
 import copy
+import csv
 import re
 import sys
+from threading import RLock
 from typing import Any, cast
 
 from execsql.utils.fileio import EncodedFile
 from execsql.exporters.zip import ZipWriter
 import execsql.state as _state
 from execsql.exceptions import ErrInfo
+from execsql.config import DEFAULT_IMPORT_MAX_FIELD_CHARS
 from execsql.models import DataTable
 from execsql.utils.errors import exception_desc
 from execsql.utils.fileio import filewriter_close
@@ -38,6 +41,15 @@ __all__ = [
 ]
 
 _SPACE_DELIM_RX = re.compile(r" +")
+_CSV_FIELD_LIMIT_LOCK = RLock()
+
+
+def _field_limit_error(limit: int) -> ErrInfo:
+    return ErrInfo(
+        "error",
+        other_msg=f"Delimited field exceeds {limit:,} characters. "
+        "Increase [input] import_max_field_chars in execsql.conf.",
+    )
 
 
 class LineDelimiter:
@@ -483,7 +495,7 @@ class CsvFile(EncodedFile):
     def _record_format_error(self, pos_no: int, errmsg: str) -> None:
         self.parse_errors.append(f"{errmsg} in position {pos_no}")
 
-    def read_and_parse_line(self, f: Any) -> list:
+    def read_and_parse_line(self, f: Any, field_limit: int = DEFAULT_IMPORT_MAX_FIELD_CHARS) -> list:
         """Read and parse one line from an open file, returning a list of field values."""
         # Returns a list of line elements, parsed according to the established delimiter and quotechar.
         elements = []
@@ -624,7 +636,12 @@ class CsvFile(EncodedFile):
                 i += 1
                 prev_state = state
                 state = exec_vector[state]()
+                if len(current_element[0]) > field_limit:
+                    raise _field_limit_error(field_limit)
         end()
+        # At EOF a pending escape can add a final character to the field.
+        if elements and isinstance(elements[-1], str) and len(elements[-1]) > field_limit:
+            raise _field_limit_error(field_limit)
         # An empty result is either a blank line or the end of the file; the
         # reader needs to know which.
         self._at_eof = c == ""
@@ -644,15 +661,14 @@ class CsvFile(EncodedFile):
         """Yield parsed rows from the file as lists of field values."""
         conf = _state.conf
         self.evaluate_line_format()
+        field_limit = getattr(conf, "import_max_field_chars", DEFAULT_IMPORT_MAX_FIELD_CHARS)
         if self._can_use_fast_csv_reader():
-            yield from self._fast_reader(conf)
+            yield from self._fast_reader(conf, field_limit)
         else:
-            yield from self._slow_reader(conf)
+            yield from self._slow_reader(conf, field_limit)
 
-    def _fast_reader(self, conf: Any) -> Any:
+    def _fast_reader(self, conf: Any, field_limit: int) -> Any:
         """Read using Python's csv module (fast path for standard delimited formats)."""
-        import csv
-
         f = self.openclean("rt")
         try:
             assert self.delimiter is not None
@@ -663,13 +679,31 @@ class CsvFile(EncodedFile):
                 doublequote=True,
                 strict=False,
             )
-            # Normalize empty strings to None for parity with the slow reader.
-            raw = ([e if e != "" else None for e in elements] for elements in csv_reader)
-            yield from self._rows(raw, conf)
+
+            def raw() -> Any:
+                while True:
+                    # Python shares this setting across threads. Scope it to a
+                    # single parse and restore it before yielding or unwinding.
+                    with _CSV_FIELD_LIMIT_LOCK:
+                        previous_limit = csv.field_size_limit()
+                        try:
+                            csv.field_size_limit(field_limit)
+                            elements = next(csv_reader, None)
+                        except csv.Error as e:
+                            if str(e).startswith("field larger than field limit"):
+                                raise _field_limit_error(field_limit) from e
+                            raise
+                        finally:
+                            csv.field_size_limit(previous_limit)
+                    if elements is None:
+                        return
+                    yield [e if e != "" else None for e in elements]
+
+            yield from self._rows(raw(), conf)
         finally:
             f.close()
 
-    def _slow_reader(self, conf: Any) -> Any:
+    def _slow_reader(self, conf: Any, field_limit: int) -> Any:
         """Read using the character-at-a-time state machine (fallback for non-standard formats)."""
         f = self.openclean("rt")
 
@@ -678,7 +712,7 @@ class CsvFile(EncodedFile):
             while True:
                 line_no += 1
                 try:
-                    elements = self.read_and_parse_line(f)
+                    elements = self.read_and_parse_line(f, field_limit)
                 except ErrInfo as e:
                     raise ErrInfo("error", other_msg=f"{e.other} on line {line_no}.") from e
                 if not elements and self._at_eof:

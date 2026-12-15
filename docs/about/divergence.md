@@ -513,6 +513,8 @@ All 33 mutable runtime globals in `state.py` have been consolidated into a `Runt
 
 ### CSV Import
 
+- **Delimited field length** — The reader used by `IMPORT` and `execsql inspect file` defaults to 1,048,576 characters per field. Set [`import_max_field_chars`](../reference/configuration.md#setting_import_max_field_chars) to change the limit. Upstream accepted fields without this limit.
+
 - **Fast-path CSV reader** — Standard delimited imports (comma, tab, semicolon, pipe with doubled-quote escaping) now use Python's `csv` module. Non-standard formats (space-delimiter collapsing, escape characters) fall back to the original character-at-a-time parser.
 
 ### Database Adapters

@@ -157,6 +157,22 @@ Use `execsql list encodings` for the Python text codecs available for `script`, 
 
 :   The size of the import buffer, in kilobytes, to use with the IMPORT metacommand. This is equivalent to the `-z` command-line option. This value is only used when the fast file reading capability of PostgreSQL is used.
 
+`import_max_field_chars` { #setting_import_max_field_chars }
+
+:   The maximum decoded characters in one delimited field, after removing
+    CSV quote and escape syntax and before trimming or type conversion.
+    Defaults to 1,048,576. Valid values are integers from 1 to 2,147,483,647.
+    Larger fields fail with an error. This applies to CSV, TSV and delimited text
+    read by execsql during `IMPORT` or `execsql inspect file`. Native PostgreSQL
+    and MySQL loaders apply their own limits when they read the data directly.
+
+    For example, to allow WKT fields up to five million characters:
+
+    ```ini
+    [input]
+    import_max_field_chars = 5000000
+    ```
+
 `import_progress_interval` { #import_progress_interval }
 
 :   Controls how often row-count progress is written to the execution log during IMPORT operations. Set to a positive integer N to log a status line every N rows (e.g. `import_progress_interval = 10000`). The default is `0` (silent). When enabled, a final completion line (e.g. "IMPORT into schema.table complete: 1000000 rows imported.") is also written. Supported for all database adapters.
