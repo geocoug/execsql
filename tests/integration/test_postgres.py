@@ -286,6 +286,26 @@ class TestImportCSV:
         finally:
             _exec_pg("DROP TABLE IF EXISTS parcels_long_wkt")
 
+    def test_import_rolls_back_earlier_batches_after_oversize_field(self, tmp_path):
+        _write_conf(tmp_path, "[input]\nimport_max_field_chars = 5\nimport_row_buffer = 1")
+        (tmp_path / "data.csv").write_text("id,v\n1,ok\n2,abcdef\n")
+        script = write_script(
+            tmp_path,
+            """\
+            CREATE TABLE parcels_field_limit (v TEXT, id INTEGER);
+            -- !x! METACOMMAND_ERROR_HALT OFF
+            -- !x! IMPORT TO parcels_field_limit FROM data.csv WITH QUOTE " DELIMITER ,
+            INSERT INTO parcels_field_limit (v, id) VALUES ('next', 3);
+            """,
+        )
+        try:
+            result = _run_execsql_pg(tmp_path, script)
+            assert result.returncode == 0, result.stderr
+            assert "Delimited field exceeds 5 characters" in (tmp_path / "execsql.log").read_text(encoding="utf-8")
+            assert _query_pg("SELECT id, v FROM parcels_field_limit ORDER BY id") == [(3, "next")]
+        finally:
+            _exec_pg("DROP TABLE IF EXISTS parcels_field_limit")
+
     # Issue #54: COPY's CSV format treats `"` as a quote character unless told
     # otherwise, so a file read with no quote character lost its double quotes.
 

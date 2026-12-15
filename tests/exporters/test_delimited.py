@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import sys
 import zipfile as _zipfile
 from unittest.mock import patch
 
@@ -74,6 +75,25 @@ def test_csv_import_leaves_host_limit_alone_during_parse(monkeypatch, tmp_path, 
         with pytest.raises(ErrInfo, match="import_max_field_chars"):
             list(source.reader())
         assert csv.field_size_limit() == 200
+    finally:
+        csv.field_size_limit(previous_limit)
+
+
+def test_csv_retry_preserves_version_specific_nul_handling(tmp_path):
+    content = 'header\n"abcdef\n\x00xyz"\n'
+    path = tmp_path / "retry.csv"
+    path.write_text(content, encoding="utf-8")
+    source = CsvFile(str(path), "utf-8")
+    source.lineformat(",", '"', None)
+
+    # The first physical line of the record forces replay before the NUL.
+    previous_limit = csv.field_size_limit(6)
+    try:
+        if sys.version_info < (3, 11):
+            with pytest.raises(csv.Error, match="line contains NUL"):
+                list(source.reader())
+        else:
+            assert list(source.reader()) == [["header"], ["abcdef\n\x00xyz"]]
     finally:
         csv.field_size_limit(previous_limit)
 

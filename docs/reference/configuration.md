@@ -163,7 +163,7 @@ Use `execsql list encodings` for the Python text codecs available for `script`, 
     CSV quote and escape syntax and before trimming or type conversion.
     Defaults to 1,048,576. Valid values are integers from 1 to 2,147,483,647.
     Larger fields fail with an error. This applies to CSV, TSV and delimited text
-    read by execsql during `IMPORT` or `execsql inspect file`. Native PostgreSQL
+    read by execsql during `IMPORT`, `WRITE CREATE_TABLE` or `execsql inspect file`. Native PostgreSQL
     and MySQL loaders apply their own limits when they read the data directly.
 
     For example, to allow WKT fields up to five million characters:

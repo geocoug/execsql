@@ -427,6 +427,10 @@ class PostgresDatabase(Database):
                             line = next(f)
                         except StopIteration:
                             eof = True
+                        except Exception:
+                            if total_rows:
+                                self.rollback()
+                            raise
                         else:
                             if len(line) > len(csv_file_cols):
                                 extra_err = True

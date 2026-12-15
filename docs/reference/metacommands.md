@@ -2130,6 +2130,8 @@ If a table is scanned to determine data types, any column that is completely emp
 
 When execsql parses a delimited file, including during type inference, it accepts up to 1,048,576 characters per field by default. Set [`import_max_field_chars`](configuration.md#setting_import_max_field_chars) to load larger fields.
 
+If a row-by-row delimited import into PostgreSQL or a transactional MySQL table fails to read a row after inserting earlier batches, execsql rolls back the transaction.
+
 When data are imported from Parquet, Feather, or JSON data formats, and either the NEW or REPLACEMENT keywords are used, these data will be scanned to identify data types to use in the table-creation statement, regardless of the data types identified in the input file.
 
 The handling of Boolean data types when data are imported depends on the capabilities of the DBMS in use. See the relevant section of the [SQL syntax notes](../guides/sql_syntax.md#boolean_data_types).
@@ -3499,6 +3501,8 @@ Generates the CREATE TABLE statement that would be executed prior to [importing]
 An aliased source can be a table, temporary table or view readable by that connection. The source is read directly, without a catalog lookup. A failed read is a metacommand error and prevents an open [batch](#batch) from committing, even with METACOMMAND_ERROR_HALT OFF.
 
 The SKIP key phrase specifies the number of lines at the beginning of the file or worksheet to discard before evaluating the remainder of the file as a data table.
+
+When scanning delimited text, `WRITE CREATE_TABLE` uses the same [field character limit](configuration.md#setting_import_max_field_chars) as `IMPORT`.
 
 The WRITE CREATE_TABLE command may report an error when used with ODS files that have been created or edited using Excel---see the description of the [IMPORT](#import) metacommand for additional information about this problem.
 

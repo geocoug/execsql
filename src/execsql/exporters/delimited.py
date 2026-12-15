@@ -642,6 +642,9 @@ class CsvFile(EncodedFile):
             characters = chain.from_iterable(chain(standard_prefix, f))
         while state != _END:
             c = next(characters, "")
+            if c == "\x00" and standard and sys.version_info < (3, 11):
+                # Python 3.10's csv.reader rejects NUL anywhere in a record.
+                raise csv.Error("line contains NUL")
             if c == "\n":
                 i = 0
             if c == "":

@@ -13,7 +13,8 @@ ______________________________________________________________________
 
 ### Fixed
 
-- The delimited reader used by `IMPORT` and `execsql inspect file` accepts fields up to 1,048,576 characters by default. Set `[input] import_max_field_chars` for larger values.
+- The delimited reader used by `IMPORT`, `WRITE CREATE_TABLE` and `execsql inspect file` accepts fields up to 1,048,576 characters by default. Set `[input] import_max_field_chars` for larger values.
+- Row-by-row delimited `IMPORT` rolls back earlier inserts on PostgreSQL and transactional MySQL if a later row cannot be read.
 
 ______________________________________________________________________
 
