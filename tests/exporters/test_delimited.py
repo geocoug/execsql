@@ -16,6 +16,7 @@ Covers:
 
 from __future__ import annotations
 
+import csv
 import io
 import os
 import zipfile as _zipfile
@@ -31,6 +32,50 @@ from execsql.exporters.delimited import (
     LineDelimiter,
     write_delimited_file,
 )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        'a,b,c\n"above\nlimit","",tail\nsmall,row,here\n',
+        'a,b,c\n"above""limit",mid,\n"at limit",x,"last"',
+        'a,b,c\nabc"def,"ghi"suffix,jkl\nopen,"quoted\ntail',
+    ],
+)
+def test_csv_retry_matches_standard_reader(tmp_path, content):
+    path = tmp_path / "retry.csv"
+    path.write_text(content, encoding="utf-8")
+    source = CsvFile(str(path), "utf-8")
+    source.lineformat(",", '"', None)
+    expected = [[value or None for value in row] for row in csv.reader(io.StringIO(content))]
+
+    previous_limit = csv.field_size_limit(4)
+    try:
+        assert list(source.reader()) == expected
+        assert csv.field_size_limit() == 4
+    finally:
+        csv.field_size_limit(previous_limit)
+
+
+def test_csv_import_leaves_host_limit_alone_during_parse(monkeypatch, tmp_path, minimal_conf):
+    source = CsvFile(str(tmp_path / "paused.csv"), "utf-8")
+    source.lineformat(",", '"', None)
+    minimal_conf.import_max_field_chars = 5
+
+    class HostReader(io.StringIO):
+        def __next__(self):
+            assert list(csv.reader(["abcdef"])) == [["abcdef"]]
+            csv.field_size_limit(200)
+            return super().__next__()
+
+    monkeypatch.setattr(source, "openclean", lambda mode: HostReader("abcdef\n"))
+    previous_limit = csv.field_size_limit(100)
+    try:
+        with pytest.raises(ErrInfo, match="import_max_field_chars"):
+            list(source.reader())
+        assert csv.field_size_limit() == 200
+    finally:
+        csv.field_size_limit(previous_limit)
 
 
 # ---------------------------------------------------------------------------
