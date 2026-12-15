@@ -51,6 +51,10 @@ Readers that parse the whole source can report parser errors outside the inferen
 sample. Delimited-text sampling stops after the sample and one lookahead row, so
 parser errors in later rows can remain undiscovered.
 
+Delimited text uses the same [`import_max_field_chars`](configuration.md#setting_import_max_field_chars)
+setting as `IMPORT`. The default is 1,048,576 decoded characters per field.
+Use `--show-settings` to see the effective limit.
+
 ## Full scans and sampling
 
 The default is a **full scan**, using the same `DataTable` inference as

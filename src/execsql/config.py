@@ -35,6 +35,10 @@ __all__ = [
     "WriteHooks",
 ]
 
+DEFAULT_IMPORT_MAX_FIELD_CHARS = 1_048_576
+# csv.field_size_limit takes a C long on some supported Python versions.
+MAX_IMPORT_FIELD_CHARS = 2_147_483_647
+
 
 def validate_text_encoding(encoding: str | None, option: str) -> None:
     """Raise a configuration error for a nonempty, unsupported text encoding."""
@@ -326,6 +330,9 @@ class ConfigData:
             ("ignore", "replace", "xmlcharrefreplace", "backslashreplace"),
         )
         # --- [input] ---
+        self._get_int(cp, self._INPUT_SECTION, "import_max_field_chars", "import_max_field_chars")
+        if not 1 <= self.import_max_field_chars <= MAX_IMPORT_FIELD_CHARS:
+            raise ConfigError(f"import_max_field_chars must be between 1 and {MAX_IMPORT_FIELD_CHARS}.")
         for name in INPUT_LIMIT_DEFAULTS:
             self._get_int(cp, self._INPUT_SECTION, name, name)
             if cp.has_option(self._INPUT_SECTION, name) and getattr(self, name) < 0:
@@ -575,6 +582,7 @@ class ConfigData:
         self.gui_console_height = 25
         self.gui_console_width = 100
         self.import_buffer = 32 * 1024
+        self.import_max_field_chars = DEFAULT_IMPORT_MAX_FIELD_CHARS
         self.css_file: str | None = None
         self.css_styles: str | None = None
         self.make_export_dirs = False

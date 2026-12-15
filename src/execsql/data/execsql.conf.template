@@ -82,6 +82,10 @@
 [input]
 # Settings for handling imported data.
 
+# Maximum decoded characters per delimited field for IMPORT, WRITE CREATE_TABLE,
+# and inspect file.
+#import_max_field_chars=1048576
+
 # ODS archive limits, checked before parsing. XML total is in MiB; the
 # compression ratio applies per archive member. 0 disables a limit.
 #ods_max_xml_mb=100

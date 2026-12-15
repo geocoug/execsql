@@ -15,14 +15,18 @@ Provides:
 """
 
 import copy
+import csv
 import re
 import sys
+from collections.abc import Iterable
+from itertools import chain
 from typing import Any, cast
 
 from execsql.utils.fileio import EncodedFile
 from execsql.exporters.zip import ZipWriter
 import execsql.state as _state
 from execsql.exceptions import ErrInfo
+from execsql.config import DEFAULT_IMPORT_MAX_FIELD_CHARS
 from execsql.models import DataTable
 from execsql.utils.errors import exception_desc
 from execsql.utils.fileio import filewriter_close
@@ -38,6 +42,14 @@ __all__ = [
 ]
 
 _SPACE_DELIM_RX = re.compile(r" +")
+
+
+def _field_limit_error(limit: int) -> ErrInfo:
+    return ErrInfo(
+        "error",
+        other_msg=f"Delimited field exceeds {limit:,} characters. "
+        "Increase [input] import_max_field_chars in execsql.conf.",
+    )
 
 
 class LineDelimiter:
@@ -483,14 +495,21 @@ class CsvFile(EncodedFile):
     def _record_format_error(self, pos_no: int, errmsg: str) -> None:
         self.parse_errors.append(f"{errmsg} in position {pos_no}")
 
-    def read_and_parse_line(self, f: Any) -> list:
-        """Read and parse one line from an open file, returning a list of field values."""
+    def read_and_parse_line(
+        self,
+        f: Any,
+        field_limit: int = DEFAULT_IMPORT_MAX_FIELD_CHARS,
+        *,
+        standard_prefix: Iterable[str] | None = None,
+    ) -> list:
+        """Read one record, replaying any standard CSV lines consumed by csv.reader."""
         # Returns a list of line elements, parsed according to the established delimiter and quotechar.
         elements = []
         eat_multiple_delims = self.delimiter == " "
         _START, _IN_QUOTED, _ESCAPED, _QUOTE_IN_QUOTED, _IN_UNQUOTED, _BETWEEN, _DELIMITED, _END = range(8)
         esc_buf = [""]
-        current_element = [""]
+        current_element: list[str] = []
+        standard = standard_prefix is not None
 
         def start():
             if c == self.quotechar:
@@ -501,7 +520,7 @@ class CsvFile(EncodedFile):
             elif c == "\n":
                 return _END
             else:
-                current_element[0] += c
+                current_element.append(c)
                 return _IN_UNQUOTED
 
         def in_quoted():
@@ -512,74 +531,76 @@ class CsvFile(EncodedFile):
                 esc_buf[0] = c
                 return _QUOTE_IN_QUOTED
             else:
-                current_element[0] += c
+                current_element.append(c)
                 return _IN_QUOTED
 
         def escaped():
             if c == self.quotechar:
                 esc_buf[0] = ""
-                current_element[0] += c
+                current_element.append(c)
                 return _IN_QUOTED
             elif c == self.delimiter:
-                current_element[0] += esc_buf[0]
+                current_element.append(esc_buf[0])
                 esc_buf[0] = ""
-                current_element[0] += c
+                current_element.append(c)
                 return _IN_QUOTED
             else:
-                current_element[0] += esc_buf[0]
+                current_element.append(esc_buf[0])
                 esc_buf[0] = ""
-                current_element[0] += c
+                current_element.append(c)
                 return _IN_QUOTED
 
         def quote_in_quoted():
             if c == self.quotechar:
                 esc_buf[0] = ""
-                current_element[0] += c
+                current_element.append(c)
                 return _IN_QUOTED
             elif c == self.delimiter:
                 esc_buf[0] = ""
-                elements.append(current_element[0])
-                current_element[0] = ""
+                elements.append("".join(current_element))
+                current_element.clear()
                 return _DELIMITED
             elif c == "\n":
                 esc_buf[0] = ""
-                elements.append(current_element[0])
-                current_element[0] = ""
+                elements.append("".join(current_element))
+                current_element.clear()
                 return _END
             else:
                 esc_buf[0] = ""
-                elements.append(current_element[0] if len(current_element[0]) > 0 else None)
-                current_element[0] += c
-                self._record_format_error(i, "Unexpected character following a closing quote")
+                # csv.reader(strict=False) appends a suffix after a closing quote.
+                if not standard:
+                    elements.append("".join(current_element) or None)
+                    self._record_format_error(i, "Unexpected character following a closing quote")
+                current_element.append(c)
                 return _IN_UNQUOTED
 
         def in_unquoted():
             if c == self.delimiter:
-                elements.append(current_element[0] if len(current_element[0]) > 0 else None)
-                current_element[0] = ""
+                elements.append("".join(current_element) or None)
+                current_element.clear()
                 return _DELIMITED
             elif c == "\n":
-                elements.append(current_element[0] if len(current_element[0]) > 0 else None)
-                current_element[0] = ""
+                elements.append("".join(current_element) or None)
+                current_element.clear()
                 return _END
-            elif c == self.quotechar:
-                elements.append(current_element[0] if len(current_element[0]) > 0 else None)
-                current_element[0] = ""
+            elif not standard and c == self.quotechar:
+                elements.append("".join(current_element) or None)
+                current_element.clear()
                 return _IN_QUOTED
             else:
-                current_element[0] += c
+                current_element.append(c)
                 return _IN_UNQUOTED
 
         def between():
             if c == self.quotechar:
                 return _IN_QUOTED
             elif c == self.delimiter:
-                current_element[0] = ""
+                current_element.clear()
                 return _DELIMITED
             elif c == "\n":
                 return _END
             else:
-                current_element[0] += c
+                current_element.append(c)
                 self._record_format_error(i, "Unexpected character following a closing quote")
                 return _IN_UNQUOTED
 
@@ -588,23 +609,24 @@ class CsvFile(EncodedFile):
                 return _IN_QUOTED
             elif c == self.delimiter:
                 if not eat_multiple_delims:
-                    elements.append(current_element[0] if len(current_element[0]) > 0 else None)
-                    current_element[0] = ""
+                    elements.append("".join(current_element) or None)
+                    current_element.clear()
                 return _DELIMITED
             elif c == "\n":
                 return _END
             else:
-                current_element[0] += c
+                current_element.append(c)
                 return _IN_UNQUOTED
 
         def end():
             if len(esc_buf[0]) > 0 and prev_state == _ESCAPED:
-                current_element[0] += esc_buf[0]
-            if len(current_element[0]) > 0:
-                if prev_state == _QUOTE_IN_QUOTED:
-                    elements.append(current_element[0][:-1])
-                else:
-                    elements.append(current_element[0])
+                current_element.append(esc_buf[0])
+            if standard:
+                if c == "" and prev_state in (_IN_QUOTED, _QUOTE_IN_QUOTED, _IN_UNQUOTED):
+                    elements.append("".join(current_element) or None)
+            elif current_element:
+                value = "".join(current_element)
+                elements.append(value[:-1] if prev_state == _QUOTE_IN_QUOTED else value)
             if prev_state == _DELIMITED:
                 elements.append(None)
             return None
@@ -614,17 +636,31 @@ class CsvFile(EncodedFile):
         prev_state = None
         i = 0
         self.parse_errors = []
+        if standard_prefix is None:
+            characters = iter(lambda: f.read(1), "")
+        else:
+            characters = chain.from_iterable(chain(standard_prefix, f))
         while state != _END:
-            c = f.read(1)
+            c = next(characters, "")
+            if c == "\x00" and standard and sys.version_info < (3, 11):
+                # Python 3.10's csv.reader rejects NUL anywhere in a record.
+                raise csv.Error("line contains NUL")
             if c == "\n":
                 i = 0
             if c == "":
+                if standard:
+                    prev_state = state
                 state = _END
             else:
                 i += 1
                 prev_state = state
                 state = exec_vector[state]()
+                if len(current_element) > field_limit:
+                    raise _field_limit_error(field_limit)
         end()
+        # At EOF a pending escape can add a final character to the field.
+        if elements and isinstance(elements[-1], str) and len(elements[-1]) > field_limit:
+            raise _field_limit_error(field_limit)
         # An empty result is either a blank line or the end of the file; the
         # reader needs to know which.
         self._at_eof = c == ""
@@ -644,32 +680,56 @@ class CsvFile(EncodedFile):
         """Yield parsed rows from the file as lists of field values."""
         conf = _state.conf
         self.evaluate_line_format()
+        field_limit = getattr(conf, "import_max_field_chars", DEFAULT_IMPORT_MAX_FIELD_CHARS)
         if self._can_use_fast_csv_reader():
-            yield from self._fast_reader(conf)
+            yield from self._fast_reader(conf, field_limit)
         else:
-            yield from self._slow_reader(conf)
+            yield from self._slow_reader(conf, field_limit)
 
-    def _fast_reader(self, conf: Any) -> Any:
+    def _fast_reader(self, conf: Any, field_limit: int) -> Any:
         """Read using Python's csv module (fast path for standard delimited formats)."""
-        import csv
-
         f = self.openclean("rt")
         try:
             assert self.delimiter is not None
+            lines = iter(f)
+            record_lines: list[str] = []
+
+            def track_lines() -> Iterable[str]:
+                for line in lines:
+                    record_lines.append(line)
+                    yield line
+
             csv_reader = csv.reader(
-                f,
+                track_lines(),
                 delimiter=self.delimiter,
                 quotechar=self.quotechar,
                 doublequote=True,
                 strict=False,
             )
-            # Normalize empty strings to None for parity with the slow reader.
-            raw = ([e if e != "" else None for e in elements] for elements in csv_reader)
-            yield from self._rows(raw, conf)
+
+            def raw() -> Any:
+                while True:
+                    record_lines.clear()
+                    try:
+                        elements = next(csv_reader, None)
+                    except csv.Error as e:
+                        if not str(e).startswith("field larger than field limit"):
+                            raise
+                        # Replay the current record, including any physical lines
+                        # csv.reader already consumed, with this run's own limit.
+                        elements = self.read_and_parse_line(lines, field_limit, standard_prefix=record_lines)
+                    else:
+                        if elements is None:
+                            return
+                        if any(len(value) > field_limit for value in elements):
+                            raise _field_limit_error(field_limit)
+                    yield [value or None for value in elements]
+
+            yield from self._rows(raw(), conf)
         finally:
             f.close()
 
-    def _slow_reader(self, conf: Any) -> Any:
+    def _slow_reader(self, conf: Any, field_limit: int) -> Any:
         """Read using the character-at-a-time state machine (fallback for non-standard formats)."""
         f = self.openclean("rt")
 
@@ -678,7 +738,7 @@ class CsvFile(EncodedFile):
             while True:
                 line_no += 1
                 try:
-                    elements = self.read_and_parse_line(f)
+                    elements = self.read_and_parse_line(f, field_limit)
                 except ErrInfo as e:
                     raise ErrInfo("error", other_msg=f"{e.other} on line {line_no}.") from e
                 if not elements and self._at_eof:

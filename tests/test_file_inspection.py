@@ -1,8 +1,10 @@
 """Real-file inspection parity, bounded inference, ownership and error contracts."""
 
 import codecs
+import csv
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -20,6 +22,67 @@ def isolated_configuration(monkeypatch):
         "_search_paths",
         classmethod(lambda cls, script_path, config_file, start_dir=None: [str(config_file)] if config_file else []),
     )
+
+
+def test_large_wkt_is_inspected_and_loaded_intact(tmp_path):
+    path = tmp_path / "parcels.csv"
+    wkt = "LINESTRING (" + ", ".join(f"{i} {i}" for i in range(60_000)) + ")"
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        csv.writer(stream).writerows([["id", "wkt"], [1, wkt]])
+
+    previous_limit = csv.field_size_limit()
+    report = inspect_file(path)
+    assert report["success"], report["error"]
+    assert report["scan"]["rows_examined"] == 1
+    assert report["settings"]["import_max_field_chars"] == 1_048_576
+
+    database = tmp_path / "parcels.db"
+    result = run(
+        sql=f'-- !x! IMPORT TO NEW parcels FROM "{path}" WITH QUOTE " DELIMITER ,',
+        dsn=f"sqlite:///{database}",
+        new_db=True,
+    )
+    result.raise_on_error()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT wkt FROM parcels").fetchall() == [(wkt,)]
+    assert csv.field_size_limit() == previous_limit
+
+
+@pytest.mark.parametrize("delimiter", [",", " "])
+def test_configured_delimited_field_limit_counts_decoded_characters(tmp_path, delimiter):
+    path = tmp_path / "data.txt"
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        csv.writer(stream, delimiter=delimiter, quoting=csv.QUOTE_ALL).writerows([["id", "v"], [1, 'é"雪']])
+    conf = tmp_path / "test.conf"
+    previous_limit = csv.field_size_limit()
+
+    conf.write_text("[input]\nimport_max_field_chars=2\n")
+    report = inspect_file(path, delimiter=delimiter, config_file=conf)
+    assert report["error"]["code"] == "read_error"
+    assert "import_max_field_chars" in report["error"]["message"]
+    assert csv.field_size_limit() == previous_limit
+
+    conf.write_text("[input]\nimport_max_field_chars=3\n")
+    report = inspect_file(path, delimiter=delimiter, config_file=conf)
+    assert report["success"], report["error"]
+    assert report["settings"]["import_max_field_chars"] == 3
+
+
+def test_concurrent_delimited_inspections_keep_their_own_limits(tmp_path):
+    path = tmp_path / "data.csv"
+    path.write_text("id,v\n" + "1,abcdef\n" * 100)
+    low = tmp_path / "low.conf"
+    high = tmp_path / "high.conf"
+    low.write_text("[input]\nimport_max_field_chars=5\n")
+    high.write_text("[input]\nimport_max_field_chars=6\n")
+    previous_limit = csv.field_size_limit()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        rejected = executor.submit(inspect_file, path, delimiter=",", config_file=low)
+        accepted = executor.submit(inspect_file, path, delimiter=",", config_file=high)
+        assert "import_max_field_chars" in rejected.result()["error"]["message"]
+        assert accepted.result()["success"]
+    assert csv.field_size_limit() == previous_limit
 
 
 def make_file(tmp_path, kind):

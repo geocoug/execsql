@@ -61,6 +61,7 @@ _SETTINGS = (
     "boolean_int",
     "boolean_words",
     "exact_decimals",
+    "import_max_field_chars",
     "only_strings",
     "empty_strings",
     "empty_rows",
