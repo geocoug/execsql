@@ -11,6 +11,10 @@ ______________________________________________________________________
 
 ## [Unreleased]
 
+______________________________________________________________________
+
+## [2.45.0] - 2026-12-16
+
 ### Added
 
 - Set `[input] import_max_field_chars` to change the 1,048,576-character default limit for delimited fields read by `IMPORT`, `WRITE CREATE_TABLE` and `execsql inspect file`.
