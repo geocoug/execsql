@@ -58,6 +58,24 @@ def test_csv_retry_matches_standard_reader(tmp_path, content):
         csv.field_size_limit(previous_limit)
 
 
+@pytest.mark.parametrize("delimiter", [",", " "])
+def test_field_limit_reports_physical_record_start_after_multiline_row(tmp_path, minimal_conf, delimiter):
+    path = tmp_path / "source.csv"
+    path.write_text(
+        f'ignored preamble\nid{delimiter}wkt\n1{delimiter}"abcd\nxy"\n2{delimiter}ok\n3{delimiter}"too lengthy"\n',
+        encoding="utf-8",
+    )
+    source = CsvFile(str(path), "utf-8", junk_header_lines=1)
+    source.lineformat(delimiter, '"', None)
+    minimal_conf.import_max_field_chars = 8
+    previous_limit = csv.field_size_limit(3)
+    try:
+        with pytest.raises(ErrInfo, match=r"source\.csv \(record starts on line 6\): .*field 2"):
+            list(source.reader())
+    finally:
+        csv.field_size_limit(previous_limit)
+
+
 def test_csv_import_leaves_host_limit_alone_during_parse(monkeypatch, tmp_path, minimal_conf):
     source = CsvFile(str(tmp_path / "paused.csv"), "utf-8")
     source.lineformat(",", '"', None)
@@ -90,7 +108,7 @@ def test_csv_retry_preserves_version_specific_nul_handling(tmp_path):
     previous_limit = csv.field_size_limit(6)
     try:
         if sys.version_info < (3, 11):
-            with pytest.raises(csv.Error, match="line contains NUL"):
+            with pytest.raises(ErrInfo, match="line contains NUL"):
                 list(source.reader())
         else:
             assert list(source.reader()) == [["header"], ["abcdef\n\x00xyz"]]

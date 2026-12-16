@@ -7,7 +7,7 @@
    "why": "The delimited reader enforces the configured import_max_field_chars and reports oversized fields before storing them (#242)."
   },
   "stderr": {
-   "execsql2": "**** General error.\n     Line 2 of script script.sql\n     Delimited field exceeds 5 characters. Increase [input] import_max_field_chars in execsql.conf.\n     Metacommand: IMPORT TO parcels FROM parcels.csv WITH QUOTE \" DELIMITER ,\n     Error occurred at <TIME>.\n",
+   "execsql2": "**** General error.\n     Line 2 of script script.sql\n     parcels.csv (record starts on line 2): Delimited field exceeds 5 characters (field 2). Increase [input] import_max_field_chars in execsql.conf.\n     Metacommand: IMPORT TO parcels FROM parcels.csv WITH QUOTE \" DELIMITER ,\n     Error occurred at <TIME>.\n",
    "status": "accepted",
    "upstream": "",
    "why": "The delimited reader enforces the configured import_max_field_chars and reports oversized fields before storing them (#242)."

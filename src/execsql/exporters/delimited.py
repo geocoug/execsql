@@ -44,10 +44,10 @@ __all__ = [
 _SPACE_DELIM_RX = re.compile(r" +")
 
 
-def _field_limit_error(limit: int) -> ErrInfo:
+def _field_limit_error(limit: int, field: int) -> ErrInfo:
     return ErrInfo(
         "error",
-        other_msg=f"Delimited field exceeds {limit:,} characters. "
+        other_msg=f"Delimited field exceeds {limit:,} characters (field {field}). "
         "Increase [input] import_max_field_chars in execsql.conf.",
     )
 
@@ -636,6 +636,7 @@ class CsvFile(EncodedFile):
         prev_state = None
         i = 0
         self.parse_errors = []
+        self._record_newlines = 0
         if standard_prefix is None:
             characters = iter(lambda: f.read(1), "")
         else:
@@ -646,6 +647,7 @@ class CsvFile(EncodedFile):
                 # Python 3.10's csv.reader rejects NUL anywhere in a record.
                 raise csv.Error("line contains NUL")
             if c == "\n":
+                self._record_newlines += 1
                 i = 0
             if c == "":
                 if standard:
@@ -656,11 +658,11 @@ class CsvFile(EncodedFile):
                 prev_state = state
                 state = exec_vector[state]()
                 if len(current_element) > field_limit:
-                    raise _field_limit_error(field_limit)
+                    raise _field_limit_error(field_limit, len(elements) + 1)
         end()
         # At EOF a pending escape can add a final character to the field.
         if elements and isinstance(elements[-1], str) and len(elements[-1]) > field_limit:
-            raise _field_limit_error(field_limit)
+            raise _field_limit_error(field_limit, len(elements))
         # An empty result is either a blank line or the end of the file; the
         # reader needs to know which.
         self._at_eof = c == ""
@@ -699,8 +701,9 @@ class CsvFile(EncodedFile):
                     record_lines.append(line)
                     yield line
 
+            tracked_lines = track_lines()
             csv_reader = csv.reader(
-                track_lines(),
+                tracked_lines,
                 delimiter=self.delimiter,
                 quotechar=self.quotechar,
                 doublequote=True,
@@ -708,21 +711,31 @@ class CsvFile(EncodedFile):
             )
 
             def raw() -> Any:
+                line_no = self.junk_header_lines + 1
                 while True:
                     record_lines.clear()
                     try:
-                        elements = next(csv_reader, None)
-                    except csv.Error as e:
-                        if not str(e).startswith("field larger than field limit"):
-                            raise
-                        # Replay the current record, including any physical lines
-                        # csv.reader already consumed, with this run's own limit.
-                        elements = self.read_and_parse_line(lines, field_limit, standard_prefix=record_lines)
-                    else:
-                        if elements is None:
-                            return
-                        if any(len(value) > field_limit for value in elements):
-                            raise _field_limit_error(field_limit)
+                        try:
+                            elements = next(csv_reader, None)
+                        except csv.Error as e:
+                            if not str(e).startswith("field larger than field limit"):
+                                raise
+                            # Replay the consumed prefix and track the additional
+                            # physical lines so the next record starts at the right line.
+                            elements = self.read_and_parse_line(
+                                tracked_lines,
+                                field_limit,
+                                standard_prefix=tuple(record_lines),
+                            )
+                        else:
+                            if elements is None:
+                                return
+                            for field, value in enumerate(elements, 1):
+                                if len(value) > field_limit:
+                                    raise _field_limit_error(field_limit, field)
+                    except (ErrInfo, csv.Error) as e:
+                        raise self._record_error(e, line_no) from e
+                    line_no += len(record_lines)
                     yield [value or None for value in elements]
 
             yield from self._rows(raw(), conf)
@@ -734,21 +747,25 @@ class CsvFile(EncodedFile):
         f = self.openclean("rt")
 
         def raw() -> Any:
-            line_no = 0
+            line_no = self.junk_header_lines + 1
             while True:
-                line_no += 1
                 try:
                     elements = self.read_and_parse_line(f, field_limit)
                 except ErrInfo as e:
-                    raise ErrInfo("error", other_msg=f"{e.other} on line {line_no}.") from e
+                    raise self._record_error(e, line_no) from e
                 if not elements and self._at_eof:
                     return
+                line_no += self._record_newlines
                 yield elements
 
         try:
             yield from self._rows(raw(), conf)
         finally:
             f.close()
+
+    def _record_error(self, error: ErrInfo | csv.Error, line_no: int) -> ErrInfo:
+        detail = error.other if isinstance(error, ErrInfo) else str(error)
+        return ErrInfo("error", other_msg=f"{self.csvfname} (record starts on line {line_no}): {detail}")
 
     def _rows(self, raw: Any, conf: Any) -> Any:
         """Yield parsed rows, turning a blank line inside the data into an empty row.

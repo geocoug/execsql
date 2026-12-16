@@ -162,7 +162,8 @@ Use `execsql list encodings` for the Python text codecs available for `script`, 
 :   The maximum decoded characters in one delimited field, after removing
     CSV quote and escape syntax and before trimming or type conversion.
     Defaults to 1,048,576. Valid values are integers from 1 to 2,147,483,647.
-    Larger fields fail with an error. This applies to CSV, TSV and delimited text
+    The error identifies the input file, the physical line where the record starts,
+    and the field number. This applies to CSV, TSV and delimited text
     read by execsql during `IMPORT`, `WRITE CREATE_TABLE` or `execsql inspect file`. Native PostgreSQL
     and MySQL loaders apply their own limits when they read the data directly.
 

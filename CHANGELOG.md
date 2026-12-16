@@ -11,6 +11,10 @@ ______________________________________________________________________
 
 ## [Unreleased]
 
+### Fixed
+
+- Delimited `IMPORT` and `execsql inspect file` errors report the input file and starting line of the rejected record. Field length errors include the field number.
+
 ______________________________________________________________________
 
 ## [2.45.0] - 2026-12-16
