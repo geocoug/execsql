@@ -3360,6 +3360,27 @@ SUB_QUERYSTRING <query_string>
 Parses out parameters and corresponding values from a query string as is used by an HTTP GET request, and uses them to create a substitution variable for each of the parameters. This is intended to support the use of *execsql* as a Common Gateway Interface (CGI) script, when the query string is stored in the environment variable "QUERY_STRING" and can be referenced by the substitution variable "&query_string".
 
 
+## SUB_TEMPDIR
+
+```text
+SUB_TEMPDIR <match_string>
+```
+
+Creates a fresh temporary directory each time it runs and assigns its absolute
+path to a substitution variable. The directory is created in the OS temporary
+location or inside [`--output-dir`](../getting-started/syntax.md#options) when
+that flag is set. Use `-d y` to allow creation of a missing output root.
+
+```sql
+-- !x! SUB_TEMPDIR scratch
+-- !x! EXPORT staging_rows TO "!!scratch!!!!$PATHSEP!!rows.csv" AS CSV
+```
+
+Execsql removes the directory and its contents when a CLI invocation or
+`execsql.run()` finishes, including on handled errors and halts. A forced
+process kill or filesystem error may leave the directory behind. Put final
+outputs outside the temporary directory.
+
 ## SUB_TEMPFILE
 
 ```

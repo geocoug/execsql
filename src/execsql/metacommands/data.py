@@ -13,7 +13,7 @@ What's actually here:
 
 - Substitution-variable manipulation: ``x_sub``, ``x_sub_local``,
   ``x_sub_add``, ``x_sub_append``, ``x_sub_empty``, ``x_rm_sub``,
-  ``x_sub_tempfile``, ``x_sub_ini``, ``x_sub_querystring``,
+  ``x_sub_tempdir``, ``x_sub_tempfile``, ``x_sub_ini``, ``x_sub_querystring``,
   ``x_sub_encrypt``, ``x_sub_decrypt``, ``x_subdata``.
 - Data-variable assignment from queries / prompts: ``x_selectsub``,
   ``x_prompt_selectsub``.
@@ -29,6 +29,7 @@ What's actually here:
 """
 
 import math
+from pathlib import Path
 from typing import Any
 
 import execsql.state as _state
@@ -90,6 +91,14 @@ def x_sub_tempfile(**kwargs: Any) -> None:
     subvarset, varname = get_subvarset(varname, kwargs["metacommandline"])
     subvarset.add_substitution(varname, _state.tempfiles.new_temp_fn())
     return None
+
+
+def x_sub_tempdir(**kwargs: Any) -> None:
+    subvarset, varname = get_subvarset(kwargs["match"], kwargs["metacommandline"])
+    root = getattr(_state.conf, "export_output_dir", None)
+    if root and _state.conf.make_export_dirs:
+        Path(root).mkdir(parents=True, exist_ok=True)
+    subvarset.add_substitution(varname, _state.tempfiles.new_temp_dir(root))
 
 
 def x_sub_ini(**kwargs: Any) -> None:

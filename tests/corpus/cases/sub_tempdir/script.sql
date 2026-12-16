@@ -1,0 +1,2 @@
+-- !x! SUB_TEMPDIR scratch
+-- !x! ASSERT SUB_DEFINED(scratch) "Scratch directory is assigned"

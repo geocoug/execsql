@@ -14,6 +14,7 @@ Provides:
   CSV/TSV/delimited text file.
 """
 
+import codecs
 import copy
 import csv
 import re
@@ -44,10 +45,10 @@ __all__ = [
 _SPACE_DELIM_RX = re.compile(r" +")
 
 
-def _field_limit_error(limit: int) -> ErrInfo:
+def _field_limit_error(limit: int, field: int) -> ErrInfo:
     return ErrInfo(
         "error",
-        other_msg=f"Delimited field exceeds {limit:,} characters. "
+        other_msg=f"Delimited field exceeds {limit:,} characters (field {field}). "
         "Increase [input] import_max_field_chars in execsql.conf.",
     )
 
@@ -167,6 +168,29 @@ class CsvWriter:
         self.output = None
 
 
+class _DialectQuoteError(ErrInfo):
+    def __init__(self, errors: list[tuple[int, str]], sample: str) -> None:
+        super().__init__("error", other_msg=", ".join(f"{msg} in position {pos}." for pos, msg in errors))
+        self.errors = errors
+        self.sample = sample
+
+    def locations(self, start_line: int) -> str:
+        # The sniffed sample may have joined adjacent records when an escaped
+        # quote made its quote count odd. Report the characters with errors
+        # before counting an artificial newline as a bad closing quote.
+        errors = [(pos, msg) for pos, msg in self.errors if self.sample[pos - 1 : pos] != "\n"] or self.errors
+        locations = []
+        for pos, msg in errors:
+            line_no = start_line + self.sample.count("\n", 0, pos - 1)
+            column = pos - (self.sample.rfind("\n", 0, pos - 1) + 1)
+            locations.append(f"line {line_no}: {msg} in position {column}.")
+        return " ".join(locations)
+
+
+class _DelimitedEncodingError(ErrInfo):
+    """A decoding failure can come from a later line than the reader requested."""
+
+
 class CsvFile(EncodedFile):
     """Full delimited-file reader/writer with automatic format diagnosis.
 
@@ -194,8 +218,12 @@ class CsvFile(EncodedFile):
         """Return an opened file object with the configured number of junk header lines skipped."""
         # Returns an opened file object with junk headers stripped.
         f = self.open(mode)
-        for _ in range(self.junk_header_lines):
-            f.readline()
+        try:
+            for _ in range(self.junk_header_lines):
+                f.readline()
+        except UnicodeDecodeError as e:
+            f.close()
+            raise self.decoding_error(e) from e
         return f
 
     def lineformat(self, delimiter: str | None, quotechar: str | None, escapechar: str | None) -> None:
@@ -215,7 +243,7 @@ class CsvFile(EncodedFile):
             """Store the raw line text and prepare delimiter-count storage."""
             self.text = line_text
             self.delim_counts: dict[str, int] = {}
-            self.item_errors: list[str] = []  # A list of error messages.
+            self.item_errors: list[tuple[int, str]] = []  # A list of error messages.
 
         def __str__(self) -> str:
             return "; ".join(
@@ -268,7 +296,7 @@ class CsvFile(EncodedFile):
 
         def record_format_error(self, pos_no: int, errmsg: str) -> None:
             """Append a parse error message annotated with its character position."""
-            self.item_errors.append(f"{errmsg} in position {pos_no}.")
+            self.item_errors.append((pos_no, errmsg))
 
         def items(self, delim: str | None, qchar: str | None) -> Any:
             """Parse the line into a list of items, splitting on unquoted delimiters."""
@@ -374,7 +402,7 @@ class CsvFile(EncodedFile):
             if len(current_element[0]) > 0:
                 elements.append(current_element[0])
             if len(self.item_errors) > 0:
-                raise ErrInfo("error", other_msg=", ".join(self.item_errors))
+                raise _DialectQuoteError(self.item_errors, self.text)
             return elements
 
         def well_quoted_line(self, delim: str | None, qchar: str | None):
@@ -398,13 +426,12 @@ class CsvFile(EncodedFile):
         if not possible_quotechars:
             possible_quotechars = ['"', "'"]
         lines = []
+        numbered_lines = enumerate(linestream, self.junk_header_lines + 1)
         for _i in range(conf.scan_lines if conf.scan_lines and conf.scan_lines > 0 else 1000000):
             try:
-                ln = next(linestream)
+                start_line, ln = next(numbered_lines)
             except StopIteration:
                 break
-            except:
-                raise
             # A quoted field may contain a newline — RFC 4180 allows it, and
             # execsql's own CSV writer produces it.  Read on until the quotes
             # balance, so diagnosis sees one logical record rather than two
@@ -412,21 +439,22 @@ class CsvFile(EncodedFile):
             # the real delimiter look inconsistent and it was rejected.
             while ln.count('"') % 2 == 1:
                 try:
-                    ln += next(linestream)
+                    _, continuation = next(numbered_lines)
+                    ln += continuation
                 except StopIteration:
                     break
             while len(ln) > 0 and ln[-1] in ("\n", "\r"):
                 ln = ln[:-1]
             if len(ln) > 0:
-                lines.append(self.CsvLine(ln))
+                lines.append((start_line, self.CsvLine(ln)))
         if len(lines) == 0:
             raise ErrInfo(type="error", other_msg="CSV diagnosis error: no lines read")
-        for ln in lines:
+        for _, ln in lines:
             for d in possible_delimiters:
                 ln.count_delim(d)
         delim_stats = {}
         for d in possible_delimiters:
-            dcounts = [ln.delim_count(d) for ln in lines]
+            dcounts = [ln.delim_count(d) for _, ln in lines]
             min_count = min(dcounts)
             delim_stats[d] = (min_count, dcounts.count(min_count))
         no_delim = []
@@ -437,7 +465,12 @@ class CsvFile(EncodedFile):
             del delim_stats[k]
 
         def all_well_quoted(delim, qchar):
-            wq = [ln.well_quoted_line(delim, qchar) for ln in lines]
+            wq = []
+            for start_line, ln in lines:
+                try:
+                    wq.append(ln.well_quoted_line(delim, qchar))
+                except _DialectQuoteError as e:
+                    raise ErrInfo("error", other_msg=f"{self.csvfname}: {e.locations(start_line)}") from e
             return (
                 all(b[0] for b in wq),
                 sum([b[1] for b in wq]),
@@ -488,6 +521,8 @@ class CsvFile(EncodedFile):
             f = self.openclean("rt")
             try:
                 self.delimiter, self.quotechar, self.escapechar = self.diagnose_delim(f)
+            except UnicodeDecodeError as e:
+                raise self.decoding_error(e) from e
             finally:
                 f.close()
             self.lineformat_set = True
@@ -636,6 +671,7 @@ class CsvFile(EncodedFile):
         prev_state = None
         i = 0
         self.parse_errors = []
+        self._record_newlines = 0
         if standard_prefix is None:
             characters = iter(lambda: f.read(1), "")
         else:
@@ -646,6 +682,7 @@ class CsvFile(EncodedFile):
                 # Python 3.10's csv.reader rejects NUL anywhere in a record.
                 raise csv.Error("line contains NUL")
             if c == "\n":
+                self._record_newlines += 1
                 i = 0
             if c == "":
                 if standard:
@@ -656,11 +693,11 @@ class CsvFile(EncodedFile):
                 prev_state = state
                 state = exec_vector[state]()
                 if len(current_element) > field_limit:
-                    raise _field_limit_error(field_limit)
+                    raise _field_limit_error(field_limit, len(elements) + 1)
         end()
         # At EOF a pending escape can add a final character to the field.
         if elements and isinstance(elements[-1], str) and len(elements[-1]) > field_limit:
-            raise _field_limit_error(field_limit)
+            raise _field_limit_error(field_limit, len(elements))
         # An empty result is either a blank line or the end of the file; the
         # reader needs to know which.
         self._at_eof = c == ""
@@ -681,10 +718,13 @@ class CsvFile(EncodedFile):
         conf = _state.conf
         self.evaluate_line_format()
         field_limit = getattr(conf, "import_max_field_chars", DEFAULT_IMPORT_MAX_FIELD_CHARS)
-        if self._can_use_fast_csv_reader():
-            yield from self._fast_reader(conf, field_limit)
-        else:
-            yield from self._slow_reader(conf, field_limit)
+        try:
+            if self._can_use_fast_csv_reader():
+                yield from self._fast_reader(conf, field_limit)
+            else:
+                yield from self._slow_reader(conf, field_limit)
+        except UnicodeDecodeError as e:
+            raise self.decoding_error(e) from e
 
     def _fast_reader(self, conf: Any, field_limit: int) -> Any:
         """Read using Python's csv module (fast path for standard delimited formats)."""
@@ -699,8 +739,9 @@ class CsvFile(EncodedFile):
                     record_lines.append(line)
                     yield line
 
+            tracked_lines = track_lines()
             csv_reader = csv.reader(
-                track_lines(),
+                tracked_lines,
                 delimiter=self.delimiter,
                 quotechar=self.quotechar,
                 doublequote=True,
@@ -708,21 +749,31 @@ class CsvFile(EncodedFile):
             )
 
             def raw() -> Any:
+                line_no = self.junk_header_lines + 1
                 while True:
                     record_lines.clear()
                     try:
-                        elements = next(csv_reader, None)
-                    except csv.Error as e:
-                        if not str(e).startswith("field larger than field limit"):
-                            raise
-                        # Replay the current record, including any physical lines
-                        # csv.reader already consumed, with this run's own limit.
-                        elements = self.read_and_parse_line(lines, field_limit, standard_prefix=record_lines)
-                    else:
-                        if elements is None:
-                            return
-                        if any(len(value) > field_limit for value in elements):
-                            raise _field_limit_error(field_limit)
+                        try:
+                            elements = next(csv_reader, None)
+                        except csv.Error as e:
+                            if not str(e).startswith("field larger than field limit"):
+                                raise
+                            # Replay the consumed prefix and track the additional
+                            # physical lines so the next record starts at the right line.
+                            elements = self.read_and_parse_line(
+                                tracked_lines,
+                                field_limit,
+                                standard_prefix=tuple(record_lines),
+                            )
+                        else:
+                            if elements is None:
+                                return
+                            for field, value in enumerate(elements, 1):
+                                if len(value) > field_limit:
+                                    raise _field_limit_error(field_limit, field)
+                    except (ErrInfo, csv.Error) as e:
+                        raise self._record_error(e, line_no) from e
+                    line_no += len(record_lines)
                     yield [value or None for value in elements]
 
             yield from self._rows(raw(), conf)
@@ -734,21 +785,71 @@ class CsvFile(EncodedFile):
         f = self.openclean("rt")
 
         def raw() -> Any:
-            line_no = 0
+            line_no = self.junk_header_lines + 1
             while True:
-                line_no += 1
                 try:
                     elements = self.read_and_parse_line(f, field_limit)
                 except ErrInfo as e:
-                    raise ErrInfo("error", other_msg=f"{e.other} on line {line_no}.") from e
+                    raise self._record_error(e, line_no) from e
                 if not elements and self._at_eof:
                     return
+                line_no += self._record_newlines
                 yield elements
 
         try:
             yield from self._rows(raw(), conf)
         finally:
             f.close()
+
+    def decoding_error(self, error: UnicodeDecodeError) -> ErrInfo:
+        """Locate a decoding error independently of the text stream's read-ahead."""
+        try:
+            line_no = self._first_undecodable_line()
+        except (OSError, UnicodeError):
+            line_no = None  # The input may have changed since the original read.
+        location = f"{self.csvfname} (line {line_no})" if line_no is not None else self.csvfname
+        return _DelimitedEncodingError(
+            "error",
+            other_msg=f"{location}: Cannot decode input as {self.encoding}: {error.reason}.",
+        )
+
+    def _first_undecodable_line(self) -> int | None:
+        decoder = codecs.getincrementaldecoder(self.encoding)(_state.conf.enc_err_disposition or "strict")
+        line_no = 1
+        after_cr = False
+
+        def count_lines(text: str) -> None:
+            nonlocal line_no, after_cr
+            if text:
+                line_no += text.count("\n") + text.count("\r") - text.count("\r\n")
+                if after_cr and text.startswith("\n"):
+                    line_no -= 1
+                after_cr = text.endswith("\r")
+
+        with open(self.csvfname, "rb") as source:
+            while chunk := source.read(8192):
+                state = decoder.getstate()
+                try:
+                    count_lines(decoder.decode(chunk))
+                except UnicodeDecodeError:
+                    # Keep the successful prefix of the failing chunk, including
+                    # newline characters split across decoder input boundaries.
+                    decoder.setstate(state)
+                    for byte in chunk:
+                        try:
+                            count_lines(decoder.decode(bytes((byte,))))
+                        except UnicodeDecodeError:
+                            return line_no
+                    return None
+            try:
+                decoder.decode(b"", final=True)
+            except UnicodeDecodeError:
+                return line_no
+        return None
+
+    def _record_error(self, error: ErrInfo | csv.Error, line_no: int) -> ErrInfo:
+        detail = error.other if isinstance(error, ErrInfo) else str(error)
+        return ErrInfo("error", other_msg=f"{self.csvfname} (record starts on line {line_no}): {detail}")
 
     def _rows(self, raw: Any, conf: Any) -> Any:
         """Yield parsed rows, turning a blank line inside the data into an empty row.
@@ -785,6 +886,8 @@ class CsvFile(EncodedFile):
         conf = _state.conf
         try:
             colnames = next(inf)
+        except _DelimitedEncodingError:
+            raise
         except ErrInfo as e:
             e.other = f"Can't read column header line from {self.filename}.  {e.other or ''}"
             raise

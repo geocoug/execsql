@@ -367,7 +367,11 @@ class PostgresDatabase(Database):
             # Use Postgres' COPY FROM method via psycopg3's cursor.copy() context manager.
             rf = csv_file_obj.openclean("rt")  # past the SKIP lines, as every other reader starts
             if skipheader:
-                next(rf)
+                try:
+                    next(rf)
+                except UnicodeDecodeError as e:
+                    rf.close()
+                    raise csv_file_obj.decoding_error(e) from e
             # Copy_from() requires a delimiter, but if there is none, feed it an
             # ASCII unit separator, which, if it had been used for its intended purpose,
             # should have been identified as the delimiter, so presumably it has not been used.
@@ -401,6 +405,9 @@ class PostgresDatabase(Database):
                             _state.conf.import_buffer,
                         ):
                             copy.write(chunk)
+                except UnicodeDecodeError as e:
+                    self.rollback()
+                    raise csv_file_obj.decoding_error(e) from e
                 except ErrInfo:
                     raise
                 except Exception as e:
@@ -410,6 +417,8 @@ class PostgresDatabase(Database):
                         exception_msg=exception_desc(),
                         other_msg=f"Can't import from file to table {sq_name}",
                     ) from e
+                finally:
+                    rf.close()
         else:
             data_indexes = [csv_file_cols_q.index(col) for col in import_cols]
             paramspec = ",".join(["%s"] * len(import_cols))

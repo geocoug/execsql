@@ -511,7 +511,13 @@ All 33 mutable runtime globals in `state.py` have been consolidated into a `Runt
 - **Lazy `$RANDOM`/`$UUID`** — These system variables are now computed on first access rather than generated unconditionally for every statement. Behavior is identical when referenced; scripts that never reference them skip the computation entirely.
 - **Static/dynamic system var split** — System substitution variables are split into static (set once per script and refreshed on CONNECT/CHDIR) and dynamic (refreshed per statement). Eliminates redundant `Path.resolve()` syscalls and database pool lookups per statement.
 
+### Temporary directories
+
+- **`SUB_TEMPDIR`** creates a managed scratch directory for the current run. It uses the OS temporary directory or the configured CLI export root.
+
 ### CSV Import
+
+- **Delimited error locations** — Input errors include the filename and physical line. Field limit errors report the record start and field number.
 
 - **Delimited field length** — The reader used by `IMPORT`, `WRITE CREATE_TABLE` and `execsql inspect file` defaults to 1,048,576 characters per field. Set [`import_max_field_chars`](../reference/configuration.md#setting_import_max_field_chars) to change the limit. Upstream accepted fields without this limit.
 
