@@ -858,6 +858,13 @@ _METACOMMANDS: tuple[Metacommand, ...] = (
         "sub_querystring",
     ),
     Metacommand(
+        "SUB_TEMPDIR",
+        "action",
+        ("SUB_TEMPDIR <match_string>",),
+        "Creates a temporary directory and assigns its path to a variable.",
+        "sub_tempdir",
+    ),
+    Metacommand(
         "SUB_TEMPFILE",
         "action",
         ("SUB_TEMPFILE <match_string>",),

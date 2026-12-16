@@ -87,6 +87,7 @@ from execsql.metacommands.data import (
     x_sub_ini,
     x_sub_local,
     x_sub_querystring,
+    x_sub_tempdir,
     x_sub_tempfile,
     x_subdata,
     x_trim_col_hdrs,
@@ -1146,8 +1147,14 @@ def build_dispatch_table() -> MetaCommandList:
     )
 
     # ------------------------------------------------------------------
-    # SUB_TEMPFILE
+    # Temporary paths
     # ------------------------------------------------------------------
+    mcl.add(
+        r"^\s*SUB_TEMPDIR\s+(?P<match>[+~]?\w+)\s*$",
+        x_sub_tempdir,
+        description="SUB_TEMPDIR",
+        category="action",
+    )
     mcl.add(
         r"^\s*SUB_TEMPFILE\s+(?P<match>[+~]?\w+)\s*$",
         x_sub_tempfile,

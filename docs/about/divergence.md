@@ -511,6 +511,10 @@ All 33 mutable runtime globals in `state.py` have been consolidated into a `Runt
 - **Lazy `$RANDOM`/`$UUID`** — These system variables are now computed on first access rather than generated unconditionally for every statement. Behavior is identical when referenced; scripts that never reference them skip the computation entirely.
 - **Static/dynamic system var split** — System substitution variables are split into static (set once per script and refreshed on CONNECT/CHDIR) and dynamic (refreshed per statement). Eliminates redundant `Path.resolve()` syscalls and database pool lookups per statement.
 
+### Temporary directories
+
+- **`SUB_TEMPDIR`** creates a managed scratch directory for the current run. It uses the OS temporary directory or the configured CLI export root.
+
 ### CSV Import
 
 - **Delimited error locations** — Record errors include the input filename and physical starting line. Field limit errors also report the field number.

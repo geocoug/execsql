@@ -29,6 +29,7 @@ import os
 import queue
 import re
 from pathlib import Path
+import shutil
 import stat
 import tempfile
 import threading
@@ -1441,6 +1442,7 @@ class TempFileMgr:
     def __init__(self) -> None:
         # Initialize a list of temporary file names.
         self.temp_file_names: list = []
+        self._temp_dirs: dict[Path, tuple[int, int]] = {}
         # One process-wide exit hook cleans every live manager; registering a
         # hook per instance would add one for every execsql.run() call.
         _live_tempfile_mgrs.add(self)
@@ -1452,6 +1454,14 @@ class TempFileMgr:
         self.temp_file_names.append(fn)
         return fn
 
+    def new_temp_dir(self, parent: str | None = None) -> str:
+        """Create an owned directory beneath the supplied root or OS temp directory."""
+        root = Path(parent or tempfile.gettempdir()).resolve()
+        path = Path(tempfile.mkdtemp(prefix="execsql-", dir=root))
+        info = path.lstat()
+        self._temp_dirs[path] = (info.st_dev, info.st_ino)
+        return str(path)
+
     def remove_all(self) -> None:
         for fn in self.temp_file_names:
             if Path(fn).exists():
@@ -1461,6 +1471,14 @@ class TempFileMgr:
                 except Exception:
                     pass
         self.temp_file_names = []
+        for path, identity in self._temp_dirs.items():
+            try:
+                info = path.lstat()
+                if stat.S_ISDIR(info.st_mode) and (info.st_dev, info.st_ino) == identity:
+                    shutil.rmtree(path)
+            except OSError:
+                pass  # Best-effort cleanup, as for SUB_TEMPFILE.
+        self._temp_dirs.clear()
 
 
 _live_tempfile_mgrs: weakref.WeakSet[TempFileMgr] = weakref.WeakSet()

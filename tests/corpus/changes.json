@@ -1,4 +1,18 @@
 {
+ "sub_tempdir": {
+  "exit": {
+   "execsql2": 0,
+   "status": "accepted",
+   "upstream": 1,
+   "why": "SUB_TEMPDIR is a new metacommand that creates a managed scratch directory."
+  },
+  "stderr": {
+   "execsql2": "",
+   "status": "accepted",
+   "upstream": "**** Error in metacommand.\n     Line 1 of script script.sql\n     Unknown metacommand\n     SUB_TEMPDIR scratch\n     Metacommand: SUB_TEMPDIR scratch\n     Error occurred at <TIME>.\n",
+   "why": "SUB_TEMPDIR is a new metacommand that creates a managed scratch directory."
+  }
+ },
  "delimited_field_limit": {
   "exit": {
    "execsql2": 1,

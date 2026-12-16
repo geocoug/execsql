@@ -11,6 +11,10 @@ ______________________________________________________________________
 
 ## [Unreleased]
 
+### Added
+
+- `SUB_TEMPDIR` creates a temporary directory, assigns its path to a substitution variable, and cleans up its contents on exit.
+
 ### Fixed
 
 - Delimited `IMPORT` and `execsql inspect file` errors report the input file and starting line of the rejected record. Field length errors include the field number.

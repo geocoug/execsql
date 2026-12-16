@@ -229,7 +229,7 @@ _RX_SUB_INI = re.compile(
 )
 _RX_SELECTSUB = re.compile(r"^\s*(?:SELECT_?SUB|PROMPT\s+SELECT_?SUB)\s+", re.I)
 _RX_SUB_LOCAL = re.compile(r"^\s*SUB_LOCAL\s+(?P<name>\w+)\s+", re.I)
-_RX_SUB_TEMPFILE = re.compile(r"^\s*SUB_TEMPFILE\s+(?P<name>[+~]?\w+)\s*$", re.I)
+_RX_SUB_TEMP = re.compile(r"^\s*SUB_TEMP(?:DIR|FILE)\s+(?P<name>[+~]?\w+)\s*$", re.I)
 _RX_SUB_DECRYPT = re.compile(r"^\s*SUB_DECRYPT\s+(?P<name>[+~]?\w+)\s+", re.I)
 _RX_SUB_ENCRYPT = re.compile(r"^\s*SUB_ENCRYPT\s+(?P<name>[+~]?\w+)\s+", re.I)
 _RX_SUB_QUERYSTRING = re.compile(r"^\s*SUB_QUERYSTRING\s+(?P<qstr>.+?)\s*$", re.I)
@@ -396,7 +396,7 @@ def _extract_var_definition(
         _RX_SUB_APPEND,
         _RX_SUBDATA,
         _RX_SUB_LOCAL,
-        _RX_SUB_TEMPFILE,
+        _RX_SUB_TEMP,
         _RX_SUB_DECRYPT,
         _RX_SUB_ENCRYPT,
         _RX_ASK_SUB,
