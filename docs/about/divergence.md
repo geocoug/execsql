@@ -517,7 +517,7 @@ All 33 mutable runtime globals in `state.py` have been consolidated into a `Runt
 
 ### CSV Import
 
-- **Delimited error locations** — Record errors include the input filename and physical starting line. Field limit errors also report the field number.
+- **Delimited error locations** — Input errors include the filename and physical line. Field limit errors report the record start and field number.
 
 - **Delimited field length** — The reader used by `IMPORT`, `WRITE CREATE_TABLE` and `execsql inspect file` defaults to 1,048,576 characters per field. Set [`import_max_field_chars`](../reference/configuration.md#setting_import_max_field_chars) to change the limit. Upstream accepted fields without this limit.
 

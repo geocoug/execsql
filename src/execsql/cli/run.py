@@ -15,7 +15,7 @@ import platform
 import sys
 import traceback
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -758,6 +758,7 @@ def _run(
     from execsql.metacommands.conditions import CONDITIONAL_TABLE
 
     _state.initialize(conf, DISPATCH_TABLE, CONDITIONAL_TABLE)
+    _state.cd_from = None
 
     # Local-only objects that require CLI-specific args or class definitions
     _state.status = StatObj()
@@ -896,16 +897,29 @@ def _run(
         if no_serve:
             conf.allow_serve = False
 
-    if _ast_tree is not None and _uses_textual_console(conf):
-        _execute_script_ast(_ast_tree, conf, profile=profile, profile_limit=profile_limit, initialize=initialize)
-    else:
-        initialize()
-        if _ast_tree is not None:
-            _execute_script_ast(_ast_tree, conf, profile=profile, profile_limit=profile_limit)
-    if _state.exec_log is not None:
-        _state.exec_log.log_exit(0)
-    if manifest is not None:
-        manifest.finish(0)
+    try:
+        if _ast_tree is not None and _uses_textual_console(conf):
+            _execute_script_ast(_ast_tree, conf, profile=profile, profile_limit=profile_limit, initialize=initialize)
+        else:
+            initialize()
+            if _ast_tree is not None:
+                _execute_script_ast(_ast_tree, conf, profile=profile, profile_limit=profile_limit)
+        if _state.exec_log is not None:
+            _state.exec_log.log_exit(0)
+        if manifest is not None:
+            manifest.finish(0)
+    finally:
+        if _state.tempfiles.has_temp_dirs:
+            from execsql.utils.errors import HALT_FLUSH_SECONDS
+            from execsql.utils.fileio import filewriter_close_all_after_write
+
+            # Release handles first, including after interrupts. Errors during
+            # cleanup must preserve the status of the script that just ran.
+            with suppress(Exception):
+                filewriter_close_all_after_write(max_wait=HALT_FLUSH_SECONDS)
+            with suppress(Exception):
+                _state.dbs.closeall()
+            _state.tempfiles.remove_temp_dirs(_state.cd_from)
 
 
 # ---------------------------------------------------------------------------

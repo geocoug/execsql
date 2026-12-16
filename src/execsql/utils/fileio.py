@@ -1471,6 +1471,13 @@ class TempFileMgr:
                 except Exception:
                     pass
         self.temp_file_names = []
+        self.remove_temp_dirs()
+
+    @property
+    def has_temp_dirs(self) -> bool:
+        return bool(self._temp_dirs)
+
+    def remove_temp_dirs(self, original_cwd: str | None = None) -> None:
         if not self._temp_dirs:
             return
         try:
@@ -1483,8 +1490,17 @@ class TempFileMgr:
                 if stat.S_ISDIR(info.st_mode) and (info.st_dev, info.st_ino) == identity:
                     # Windows holds the working directory open until we leave it.
                     if cwd is not None and cwd.is_relative_to(path):
-                        os.chdir(path.parent)
-                        cwd = path.parent
+                        if original_cwd is not None:
+                            try:
+                                os.chdir(original_cwd)
+                            except OSError:
+                                os.chdir(path.parent)
+                        else:
+                            os.chdir(path.parent)
+                        cwd = Path.cwd().resolve()
+                        if cwd.is_relative_to(path):
+                            os.chdir(path.parent)
+                            cwd = path.parent
                     shutil.rmtree(path)
             except OSError:
                 pass  # Best-effort cleanup, as for SUB_TEMPFILE.

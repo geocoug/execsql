@@ -167,6 +167,9 @@ Use `execsql list encodings` for the Python text codecs available for `script`, 
     read by execsql during `IMPORT`, `WRITE CREATE_TABLE` or `execsql inspect file`. Native PostgreSQL
     and MySQL loaders apply their own limits when they read the data directly.
 
+    Invalid encoding errors identify the physical line containing the first
+    undecodable bytes. Dialect detection errors identify the line with the bad quote.
+
     For example, to allow WKT fields up to five million characters:
 
     ```ini

@@ -3376,7 +3376,7 @@ that flag is set. Use `-d y` to allow creation of a missing output root.
 -- !x! EXPORT staging_rows TO "!!scratch!!!!$PATHSEP!!rows.csv" AS CSV
 ```
 
-Execsql removes the directory and its contents when the CLI exits or
+Execsql removes the directory and its contents when a CLI invocation or
 `execsql.run()` finishes, including on handled errors and halts. A forced
 process kill or filesystem error may leave the directory behind. Put final
 outputs outside the temporary directory.

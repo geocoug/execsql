@@ -76,15 +76,52 @@ def test_field_limit_reports_physical_record_start_after_multiline_row(tmp_path,
         csv.field_size_limit(previous_limit)
 
 
-def test_dialect_detection_reports_physical_line_for_bad_quotes(tmp_path, minimal_conf):
+@pytest.mark.parametrize("prefix", ['1,"good\nrecord"\n', '1,"good\\"quote"\n'])
+def test_dialect_detection_reports_physical_line_for_bad_quotes(tmp_path, minimal_conf, prefix):
     path = tmp_path / "source.csv"
     path.write_text(
-        'ignored preamble\nid,wkt\n1,"good\nrecord"\n2,"bad"suffix\n',
+        f'ignored preamble\nid,wkt\n{prefix}2,"bad"suffix\n',
         encoding="utf-8",
     )
     source = CsvFile(str(path), "utf-8", junk_header_lines=1)
-    with pytest.raises(ErrInfo, match=r"source\.csv \(record starts on line 5\): Unexpected character"):
+    error_line = 3 + prefix.count("\n")
+    with pytest.raises(ErrInfo, match=rf"source\.csv: line {error_line}: Unexpected character"):
         list(source.reader())
+
+
+@pytest.mark.parametrize("skip_rows", [0, 1])
+@pytest.mark.parametrize("delimiter", [None, ",", " "])
+@pytest.mark.parametrize(
+    "encoding,bad_byte",
+    [("utf-8", b"\xff"), ("utf-16", "\ud800A".encode("utf-16-le", "surrogatepass"))],
+)
+def test_decoding_error_reports_bad_byte_line_despite_read_ahead(
+    tmp_path,
+    minimal_conf,
+    skip_rows,
+    delimiter,
+    encoding,
+    bad_byte,
+):
+    path = tmp_path / "source.csv"
+    separator = delimiter or ","
+    path.write_bytes(
+        f'ignored preamble\r\nid{separator}wkt\n1{separator}"good\ncontinued\r'.encode(encoding) + bad_byte,
+    )
+    source = CsvFile(str(path), encoding, junk_header_lines=skip_rows)
+    if delimiter is not None:
+        source.lineformat(delimiter, '"', None)
+    with pytest.raises(ErrInfo, match=r"source\.csv \(line 5\): Cannot decode input"):
+        source.column_headers()
+
+
+def test_decoding_error_disposition_is_preserved(tmp_path, minimal_conf):
+    path = tmp_path / "source.csv"
+    path.write_bytes(b"id,wkt\n1,\xff\n")
+    minimal_conf.enc_err_disposition = "replace"
+    source = CsvFile(str(path), "utf-8")
+    source.lineformat(",", '"', None)
+    assert list(source.reader()) == [["id", "wkt"], ["1", "\ufffd"]]
 
 
 def test_csv_import_leaves_host_limit_alone_during_parse(monkeypatch, tmp_path, minimal_conf):
@@ -966,8 +1003,7 @@ class TestCsvLine:
         # Line 249: record_format_error
         line = self._make_line("test")
         line.record_format_error(5, "Bad char")
-        assert any("Bad char" in e for e in line.item_errors)
-        assert any("5" in e for e in line.item_errors)
+        assert line.item_errors == [(5, "Bad char")]
 
 
 # ===========================================================================

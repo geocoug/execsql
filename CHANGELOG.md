@@ -17,7 +17,7 @@ ______________________________________________________________________
 
 ### Fixed
 
-- Delimited record parsing errors in `IMPORT` and `execsql inspect file` report the input file and starting line of the rejected record. Field length errors include the field number.
+- Delimited input errors in `IMPORT` and `execsql inspect file` report the input file and physical line. Field length errors report the record start and field number.
 
 ______________________________________________________________________
 

@@ -5,8 +5,10 @@ import subprocess
 import sys
 
 import pytest
+from typer.testing import CliRunner
 
 from execsql import run
+from execsql.cli import app
 
 
 def test_each_tempdir_is_unique_and_cleaned_when_api_returns():
@@ -68,3 +70,26 @@ def test_cli_cleans_output_root_scratch_after_exit(tmp_path, halt):
     )
     assert result.returncode == int(halt), result.stderr
     assert sorted(path.name for path in root.iterdir()) == ["keep.csv"]
+
+
+def test_repeated_cli_invocations_clean_scratch_before_return(tmp_path, monkeypatch):
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    runner = CliRunner()
+
+    for index, exit_status in enumerate((0, 1)):
+        root = tmp_path / f"output-{index}"
+        root.mkdir()
+        script = tmp_path / f"run-{index}.sql"
+        script.write_text(
+            f'-- !x! SUB_TEMPDIR scratch\n-- !x! CD "!!scratch!!"\n-- !x! HALT EXIT_STATUS {exit_status}\n',
+            encoding="utf-8",
+        )
+        result = runner.invoke(
+            app,
+            ["run", str(script), "--new-db", str(tmp_path / f"db-{index}.sqlite"), "--output-dir", str(root)],
+        )
+        assert result.exit_code == exit_status, result.output
+        assert Path.cwd() == caller.resolve()
+        assert list(root.iterdir()) == []
