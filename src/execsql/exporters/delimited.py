@@ -398,13 +398,12 @@ class CsvFile(EncodedFile):
         if not possible_quotechars:
             possible_quotechars = ['"', "'"]
         lines = []
+        numbered_lines = enumerate(linestream, self.junk_header_lines + 1)
         for _i in range(conf.scan_lines if conf.scan_lines and conf.scan_lines > 0 else 1000000):
             try:
-                ln = next(linestream)
+                start_line, ln = next(numbered_lines)
             except StopIteration:
                 break
-            except:
-                raise
             # A quoted field may contain a newline — RFC 4180 allows it, and
             # execsql's own CSV writer produces it.  Read on until the quotes
             # balance, so diagnosis sees one logical record rather than two
@@ -412,21 +411,22 @@ class CsvFile(EncodedFile):
             # the real delimiter look inconsistent and it was rejected.
             while ln.count('"') % 2 == 1:
                 try:
-                    ln += next(linestream)
+                    _, continuation = next(numbered_lines)
+                    ln += continuation
                 except StopIteration:
                     break
             while len(ln) > 0 and ln[-1] in ("\n", "\r"):
                 ln = ln[:-1]
             if len(ln) > 0:
-                lines.append(self.CsvLine(ln))
+                lines.append((start_line, self.CsvLine(ln)))
         if len(lines) == 0:
             raise ErrInfo(type="error", other_msg="CSV diagnosis error: no lines read")
-        for ln in lines:
+        for _, ln in lines:
             for d in possible_delimiters:
                 ln.count_delim(d)
         delim_stats = {}
         for d in possible_delimiters:
-            dcounts = [ln.delim_count(d) for ln in lines]
+            dcounts = [ln.delim_count(d) for _, ln in lines]
             min_count = min(dcounts)
             delim_stats[d] = (min_count, dcounts.count(min_count))
         no_delim = []
@@ -437,7 +437,12 @@ class CsvFile(EncodedFile):
             del delim_stats[k]
 
         def all_well_quoted(delim, qchar):
-            wq = [ln.well_quoted_line(delim, qchar) for ln in lines]
+            wq = []
+            for start_line, ln in lines:
+                try:
+                    wq.append(ln.well_quoted_line(delim, qchar))
+                except ErrInfo as e:
+                    raise self._record_error(e, start_line) from e
             return (
                 all(b[0] for b in wq),
                 sum([b[1] for b in wq]),

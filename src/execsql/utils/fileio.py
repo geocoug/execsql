@@ -1471,10 +1471,20 @@ class TempFileMgr:
                 except Exception:
                     pass
         self.temp_file_names = []
+        if not self._temp_dirs:
+            return
+        try:
+            cwd = Path.cwd().resolve()
+        except OSError:
+            cwd = None
         for path, identity in self._temp_dirs.items():
             try:
                 info = path.lstat()
                 if stat.S_ISDIR(info.st_mode) and (info.st_dev, info.st_ino) == identity:
+                    # Windows holds the working directory open until we leave it.
+                    if cwd is not None and cwd.is_relative_to(path):
+                        os.chdir(path.parent)
+                        cwd = path.parent
                     shutil.rmtree(path)
             except OSError:
                 pass  # Best-effort cleanup, as for SUB_TEMPFILE.

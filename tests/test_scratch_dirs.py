@@ -10,6 +10,7 @@ from execsql import run
 
 
 def test_each_tempdir_is_unique_and_cleaned_when_api_returns():
+    caller_dir = Path.cwd()
     result = run(
         sql="""\
 CREATE VIEW fixtures AS SELECT 1 AS n;
@@ -18,6 +19,7 @@ CREATE VIEW fixtures AS SELECT 1 AS n;
 -- !x! EXPORT fixtures TO "!!first!!!!$PATHSEP!!rows.csv" AS CSV
 -- !x! IMPORT TO NEW scratch_rows FROM "!!first!!!!$PATHSEP!!rows.csv"
 -- !x! ASSERT HASROWS(scratch_rows)
+-- !x! CD "!!first!!"
 """,
         dsn="sqlite:///:memory:",
     )
@@ -27,6 +29,7 @@ CREATE VIEW fixtures AS SELECT 1 AS n;
     second = Path(result.variables["second"])
     assert first.is_absolute() and second.is_absolute()
     assert first != second
+    assert Path.cwd() == caller_dir
     assert not first.exists() and not second.exists()
 
 
@@ -40,7 +43,8 @@ def test_cli_cleans_output_root_scratch_after_exit(tmp_path, halt):
         '-- !x! EXPORT fixtures TO "!!scratch!!!!$PATHSEP!!rows.csv" AS CSV\n'
         '-- !x! IMPORT TO NEW scratch_rows FROM "!!scratch!!!!$PATHSEP!!rows.csv"\n'
         "-- !x! ASSERT HASROWS(scratch_rows)\n"
-        "-- !x! EXPORT fixtures TO keep.csv AS CSV\n" + ("-- !x! HALT EXIT_STATUS 1\n" if halt else ""),
+        "-- !x! EXPORT fixtures TO keep.csv AS CSV\n"
+        '-- !x! CD "!!scratch!!"\n' + ("-- !x! HALT EXIT_STATUS 1\n" if halt else ""),
         encoding="utf-8",
     )
     result = subprocess.run(

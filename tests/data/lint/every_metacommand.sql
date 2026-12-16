@@ -68,6 +68,8 @@ insert into audit_log (event) values ('batch');
 -- !x! SUB_ADD load_count 1
 -- !x! SUB_ADD load_count (2 * 3) - 1
 -- !x! SUB_APPEND notes first line
+-- !x! SUB_TEMPDIR scratch_dir
+-- !x! CD "!!scratch_dir!!"
 -- !x! SUB_TEMPFILE scratch_file
 -- !x! SUB_ENCRYPT secret_token hunter2
 -- !x! SUB_DECRYPT plain_token !!secret_token!!

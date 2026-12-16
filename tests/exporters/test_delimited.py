@@ -76,6 +76,17 @@ def test_field_limit_reports_physical_record_start_after_multiline_row(tmp_path,
         csv.field_size_limit(previous_limit)
 
 
+def test_dialect_detection_reports_physical_line_for_bad_quotes(tmp_path, minimal_conf):
+    path = tmp_path / "source.csv"
+    path.write_text(
+        'ignored preamble\nid,wkt\n1,"good\nrecord"\n2,"bad"suffix\n',
+        encoding="utf-8",
+    )
+    source = CsvFile(str(path), "utf-8", junk_header_lines=1)
+    with pytest.raises(ErrInfo, match=r"source\.csv \(record starts on line 5\): Unexpected character"):
+        list(source.reader())
+
+
 def test_csv_import_leaves_host_limit_alone_during_parse(monkeypatch, tmp_path, minimal_conf):
     source = CsvFile(str(tmp_path / "paused.csv"), "utf-8")
     source.lineformat(",", '"', None)
